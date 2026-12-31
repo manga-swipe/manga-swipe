@@ -1,0 +1,1464 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#16130f">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="description" content="単行本の表紙をスワイプして、見たい・見た・見てないを記録。タグ検索、星評価、ティア表まで。アカウント不要でスマホで使えます。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect x='14' y='8' width='58' height='84' rx='8' fill='%23e4572e' transform='rotate(-8 43 50)'/%3E%3Crect x='30' y='8' width='58' height='84' rx='8' fill='%23f2b705' transform='rotate(6 59 50)'/%3E%3C/svg%3E">
+<title>漫画スワイプ記録</title>
+<style>
+:root{
+  color-scheme:light dark;
+  --bg:#f4f1ea; --surface:#fffdf7; --surface2:#ece6d8; --ink:#1c1710; --dim:#7a6f5c;
+  --line:#ddd2bc; --accent:#e4572e; --accent-ink:#fff7ea; --want:#e4572e; --read:#c07f14;
+  --skip:#3e63b8; --gold:#f2b705; --shadow:0 18px 40px rgba(60,40,10,.22);
+  --nav-h:56px;
+}
+@media (prefers-color-scheme:dark){
+  :root{--bg:#171310;--surface:#251d15;--surface2:#2e251a;--ink:#f2ead9;--dim:#ab9c81;
+  --line:#403322;--accent:#f0683c;--want:#f0683c;--read:#e8a33d;--skip:#7ea2e8;
+  --shadow:0 18px 40px rgba(0,0,0,.55)}
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0}
+body{background:var(--bg);color:var(--ink);
+  font-family:system-ui,-apple-system,"Hiragino Kaku Gothic ProN","Hiragino Sans","Noto Sans JP",sans-serif;
+  padding-bottom:calc(var(--nav-h) + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)) + 12px)}
+body::before{content:"";position:fixed;inset:0;pointer-events:none;opacity:.5;z-index:0;
+  background-image:radial-gradient(var(--line) 1px,transparent 1.4px);background-size:22px 22px}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;min-height:44px}
+button:disabled{opacity:.45;cursor:default}
+.wrap{position:relative;z-index:1;max-width:600px;margin:0 auto;padding:8px 12px 14px}
+@media(min-width:900px){.wrap{max-width:760px}}
+/* top bar */
+.topbar{display:flex;align-items:center;gap:8px;padding:2px 0 6px}
+.profile-btn{display:flex;align-items:center;gap:8px;background:var(--surface);border:1.5px solid var(--line);
+  border-radius:999px;padding:3px 11px 3px 4px;font-weight:700;font-size:14px;min-height:38px;max-width:55%}
+.avatar{width:26px;height:26px;font-size:13px;border-radius:50%;background:var(--accent);color:var(--accent-ink);
+  display:grid;place-items:center;font-weight:900;flex:none}
+.profile-btn span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.counts{margin-left:auto;display:flex;gap:4px;font-size:11px;font-weight:700}
+.counts b{background:var(--surface);border:1.5px solid var(--line);border-radius:999px;padding:4px 7px;white-space:nowrap}
+.counts .c-want{color:var(--want)} .counts .c-read{color:var(--read)} .counts .c-skip{color:var(--skip)}
+/* chips */
+.chiprow{display:flex;gap:6px;overflow-x:auto;padding:2px 2px 8px;scrollbar-width:none}
+.chiprow::-webkit-scrollbar{display:none}
+.chip{flex:none;border:1.5px solid var(--line);background:var(--surface);border-radius:999px;
+  padding:6px 11px;font-weight:700;font-size:13px;min-height:34px}
+.chip.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.chip.filter-btn{border-color:var(--accent);background:var(--accent);color:var(--accent-ink)}
+.active-filter{display:none;align-items:center;gap:8px;background:var(--surface2);border:1.5px dashed var(--accent);
+  border-radius:12px;padding:6px 10px;margin-bottom:8px;font-size:12px;font-weight:700}
+.active-filter.show{display:flex}
+.active-filter button{margin-left:auto;background:none;border:none;color:var(--accent);font-weight:900;min-height:36px;padding:4px 8px}
+/* deck */
+.deck-zone{position:relative;height:clamp(300px,calc(100vh - 292px),500px);height:clamp(300px,calc(100dvh - 292px),500px)}
+@media(min-width:900px){.deck-zone{height:min(58dvh,520px);max-width:400px;margin:0 auto}}
+/* 絞り込み中バナーが出た分だけカードを縮めて、ボタンが画面外に出ないようにする */
+#view-deck:has(.active-filter.show) .deck-zone{height:clamp(280px,calc(100dvh - 330px),500px)}
+.card{position:absolute;inset:0;border-radius:18px;overflow:hidden;background:var(--surface2);
+  box-shadow:var(--shadow);touch-action:none;user-select:none;-webkit-user-select:none;will-change:transform}
+.card.behind{transform:scale(.94) translateY(14px);filter:brightness(.82)}
+.card img.cover{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
+.card .shade{position:absolute;inset:auto 0 0 0;padding:44px 14px 12px;color:#fff;pointer-events:none;
+  background:linear-gradient(transparent,rgba(10,6,2,.55) 35%,rgba(10,6,2,.92))}
+.card h2{margin:0 0 3px;font-size:clamp(19px,5vw,25px);line-height:1.2;font-weight:900;
+  font-family:"Hiragino Mincho ProN","YuMincho","Noto Serif JP",serif;text-shadow:0 2px 10px rgba(0,0,0,.6)}
+.card .meta{font-size:12px;opacity:.92;font-weight:600}
+.card .tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:7px}
+.tag{font-size:10.5px;font-weight:800;padding:3px 7px;border-radius:999px;background:rgba(255,255,255,.18);
+  border:1px solid rgba(255,255,255,.45);color:#fff;backdrop-filter:blur(3px)}
+.tag.k-status{background:var(--gold);color:#241a02;border-color:transparent}
+.tag.k-magazine{background:rgba(228,87,46,.9);border-color:transparent}
+.stamp{position:absolute;top:18px;padding:5px 13px;border:3px solid;border-radius:10px;font-size:24px;
+  font-weight:900;letter-spacing:.08em;opacity:0;pointer-events:none;background:rgba(0,0,0,.18)}
+.stamp.want{right:18px;color:#ff8a5c;border-color:#ff8a5c;transform:rotate(12deg)}
+.stamp.skip{left:18px;color:#9db9ff;border-color:#9db9ff;transform:rotate(-12deg)}
+.stamp.read{left:50%;top:44%;color:#ffd23e;border-color:#ffd23e;transform:translateX(-50%) rotate(-6deg)}
+.deck-msg{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;
+  background:var(--surface);border:1.5px dashed var(--line);border-radius:18px}
+.deck-msg h3{margin:0 0 8px;font-size:20px}.deck-msg p{margin:0 0 16px;color:var(--dim);line-height:1.6}
+.spinner{width:44px;height:44px;border-radius:50%;border:5px solid var(--line);border-top-color:var(--accent);
+  animation:spin .8s linear infinite;margin:0 auto 14px}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.spinner{animation-duration:2.4s}}
+/* action buttons */
+.actions{display:flex;align-items:center;justify-content:center;gap:14px;padding:10px 0 2px}
+.act{border-radius:50%;border:2px solid var(--line);background:var(--surface);display:grid;place-items:center;
+  box-shadow:0 8px 20px rgba(60,40,10,.16);font-weight:900}
+.act small{display:block;font-size:9px;margin-top:1px}
+.act .ic{font-size:22px;line-height:1}
+.act.skip{width:56px;height:56px;color:var(--skip)}
+.act.want{width:56px;height:56px;color:var(--want)}
+.act.read{width:68px;height:68px;color:#fff;background:var(--read);border-color:var(--read)}
+.act:active{transform:scale(.93)}
+.undo-row{display:flex;justify-content:center;gap:8px;padding-top:4px}
+.ghost{background:none;border:none;color:var(--dim);font-weight:800;font-size:13px;padding:5px 10px;min-height:36px;border-radius:999px}
+.ghost:active{background:var(--surface2)}
+.hint{text-align:center;color:var(--dim);font-size:11px;margin:3px 0 0;font-weight:600}
+@media(max-height:720px){.hint{display:none}}
+/* bottom nav */
+nav.tabbar{position:fixed;left:0;right:0;bottom:0;z-index:40;background:color-mix(in srgb,var(--surface) 92%,transparent);
+  backdrop-filter:blur(12px);border-top:1.5px solid var(--line);
+  padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px))}
+.tabbar-in{max-width:640px;margin:0 auto;display:grid;grid-template-columns:repeat(4,1fr);height:var(--nav-h)}
+.tab{background:none;border:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+  font-size:10.5px;font-weight:800;color:var(--dim);min-height:var(--nav-h)}
+.tab .ic{font-size:18px;line-height:1}
+.tab.on{color:var(--accent)}
+/* sections / grid */
+h2.sec{font-size:17px;margin:10px 0 8px;font-weight:900}
+.searchbar{display:flex;gap:8px}
+.searchbar input{flex:1;min-width:0;background:var(--surface);border:1.5px solid var(--line);border-radius:14px;
+  padding:10px 12px;font-size:16px;min-height:44px}
+.btn{background:var(--accent);color:var(--accent-ink);border:none;border-radius:12px;padding:10px 16px;font-weight:900}
+.btn.sub{background:var(--surface);color:var(--ink);border:1.5px solid var(--line)}
+.btn:active{transform:scale(.97)}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:10px}
+@media(min-width:700px){.grid{grid-template-columns:repeat(4,1fr)}}
+.tile{background:none;border:none;padding:0;text-align:left;min-height:0}
+.tile .ph{position:relative;border-radius:12px;overflow:hidden;aspect-ratio:3/4.2;background:var(--surface2);
+  box-shadow:0 6px 16px rgba(60,40,10,.18)}
+.tile img{width:100%;height:100%;object-fit:cover;display:block}
+.tile .badge{position:absolute;top:6px;left:6px;font-size:10px;font-weight:900;color:#fff;padding:3px 7px;border-radius:999px}
+.badge.want{background:var(--want)} .badge.read{background:var(--read)} .badge.skip{background:var(--skip)}
+.tile .t{font-size:12.5px;font-weight:800;line-height:1.35;margin-top:6px;display:-webkit-box;
+  -webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.tile .s{font-size:11px;color:var(--dim);font-weight:700;margin-top:2px}
+.stars-line{color:var(--gold);font-size:12px;letter-spacing:1px;text-shadow:0 1px 0 rgba(0,0,0,.25)}
+.empty{text-align:center;color:var(--dim);padding:44px 20px;line-height:1.7;font-weight:600}
+.empty .big{font-size:40px;display:block;margin-bottom:8px}
+/* tag picker */
+.tag-group{margin:10px 0}
+.tag-group h4{margin:0 0 8px;font-size:13px;color:var(--dim);letter-spacing:.06em}
+.tag-wrap{display:flex;flex-wrap:wrap;gap:7px}
+.tchip{border:1.5px solid var(--line);background:var(--surface);border-radius:999px;padding:6px 11px;
+  font-weight:700;font-size:13px;min-height:36px}
+.tchip.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+select.sel{background:var(--surface);border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;
+  font-weight:700;min-height:46px;max-width:100%}
+.rowflex{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+/* tier */
+.tier-row{display:flex;align-items:stretch;gap:0;margin-bottom:10px;border-radius:14px;overflow:hidden;
+  border:1.5px solid var(--line);background:var(--surface);min-height:80px}
+.tier-label{flex:none;width:46px;display:grid;place-items:center;font-size:22px;font-weight:900;color:#fff}
+.tier-items{display:flex;flex-wrap:wrap;gap:6px;padding:8px;align-content:flex-start;flex:1}
+.tier-items .none{color:var(--dim);font-size:12px;font-weight:700;align-self:center}
+.tier-cover{width:48px;height:67px;border-radius:8px;overflow:hidden;border:none;padding:0;background:var(--surface2);
+  box-shadow:0 4px 10px rgba(0,0,0,.2);min-height:0}
+.tier-cover img{width:100%;height:100%;object-fit:cover;display:block}
+.unplaced .tier-label{background:var(--surface2);color:var(--dim);font-size:12px}
+/* sheets / modal */
+.overlay{position:fixed;inset:0;background:rgba(12,8,4,.55);z-index:60;display:flex;align-items:flex-end;justify-content:center}
+.sheet{background:var(--surface);width:100%;max-width:640px;max-height:92dvh;overflow-y:auto;border-radius:24px 24px 0 0;
+  padding:14px 18px calc(20px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
+  animation:up .22s ease-out}
+@keyframes up{from{transform:translateY(28px);opacity:.4}to{transform:none;opacity:1}}
+@media(prefers-reduced-motion:reduce){.sheet{animation:none}}
+.grab{width:44px;height:5px;border-radius:99px;background:var(--line);margin:0 auto 14px}
+.sheet h3{margin:0 0 12px;font-size:18px;font-weight:900}
+.detail-head{display:flex;gap:14px}
+.detail-head img{width:88px;aspect-ratio:3/4.2;object-fit:cover;border-radius:12px;flex:none;background:var(--surface2)}
+.detail-head h3{font-size:20px;line-height:1.3;margin-bottom:6px;
+  font-family:"Hiragino Mincho ProN","YuMincho","Noto Serif JP",serif}
+.detail-head .meta{color:var(--dim);font-size:13px;font-weight:600;line-height:1.6}
+.detail-tags{display:flex;flex-wrap:wrap;gap:6px;margin:14px 0 4px}
+.dtag{border:1.5px solid var(--line);background:var(--surface2);border-radius:999px;padding:7px 12px;
+  font-size:12.5px;font-weight:800;min-height:38px}
+.dtag.k-status{background:var(--gold);color:#241a02;border-color:transparent}
+.dtag.k-magazine{border-color:var(--accent);color:var(--accent)}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:16px 0}
+.seg button{border:2px solid var(--line);background:var(--surface);border-radius:14px;padding:12px 4px;font-weight:900;font-size:15px}
+.seg button.on-want{background:var(--want);border-color:var(--want);color:#fff}
+.seg button.on-read{background:var(--read);border-color:var(--read);color:#fff}
+.seg button.on-skip{background:var(--skip);border-color:var(--skip);color:#fff}
+.field-label{font-size:13px;font-weight:900;color:var(--dim);margin:16px 0 8px;letter-spacing:.04em}
+.star-btns{display:flex;gap:4px}
+.star-btns button{background:none;border:none;font-size:38px;line-height:1;padding:4px 6px;color:var(--line);min-height:48px}
+.star-btns button.on{color:var(--gold);text-shadow:0 2px 0 rgba(0,0,0,.2)}
+.tier-btns{display:flex;gap:8px}
+.tier-btns button{flex:1;border:2px solid var(--line);background:var(--surface);border-radius:12px;
+  font-size:18px;font-weight:900;padding:10px 0;color:#fff}
+.tier-btns button:not(.on){background:var(--surface);color:var(--dim)}
+input.text,textarea.text{width:100%;background:var(--bg);border:1.5px solid var(--line);border-radius:12px;
+  padding:12px 14px;font-size:15px}
+textarea.text{min-height:74px;resize:vertical}
+.sheet .btn{width:100%;margin-top:16px;padding:15px}
+.sheet .rowflex .btn{width:auto}
+.sheet .btn.sub{margin-top:10px}
+.danger{color:#c62f1d!important}
+.synopsis{color:var(--dim);font-size:13px;line-height:1.7;margin-top:12px;
+  display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden}
+/* profile */
+.profile-item{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:var(--bg);
+  border:1.5px solid var(--line);border-radius:14px;padding:10px 14px;margin-bottom:8px;font-weight:800}
+.profile-item.on{border-color:var(--accent)}
+.profile-item .sub{margin-left:auto;font-size:12px;color:var(--dim);font-weight:700}
+.note{font-size:12.5px;color:var(--dim);line-height:1.7;font-weight:600}
+/* poster */
+.poster{background:#171310;color:#f6efdd;border-radius:18px;padding:20px 16px;overflow:hidden}
+.poster h3{margin:0;font-size:22px;font-weight:900;font-family:"Hiragino Mincho ProN","YuMincho",serif}
+.poster .p-sub{color:#cbbd9d;font-size:12.5px;font-weight:700;margin:4px 0 14px}
+.poster .tier-row{background:#241c13;border-color:#3d2f1d;min-height:74px;margin-bottom:8px}
+.poster .tier-label{width:44px;font-size:22px}
+.poster .tier-cover{width:44px;height:62px}
+.poster .p-foot{margin-top:12px;font-size:11px;color:#9c8c6c;font-weight:700;text-align:right}
+/* toast */
+.toast{position:fixed;left:50%;bottom:calc(var(--nav-h) + 18px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
+  transform:translateX(-50%) translateY(16px);background:var(--ink);color:var(--bg);font-weight:800;font-size:14px;
+  padding:12px 20px;border-radius:999px;z-index:80;opacity:0;pointer-events:none;transition:.25s;max-width:92vw;text-align:center;
+  box-shadow:0 12px 30px rgba(0,0,0,.35)}
+.toast.show{opacity:1;transform:translateX(-50%)}
+.view{display:none}.view.on{display:block}
+.rate-bar{display:none;align-items:center;gap:6px;background:var(--surface);border:1.5px solid var(--gold);
+  border-radius:16px;padding:8px 12px;margin-top:12px}
+.rate-bar.show{display:flex}
+.rate-bar .rt{font-weight:900;font-size:13px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rate-bar button{background:none;border:none;font-size:26px;color:var(--line);padding:2px 3px;min-height:40px}
+.rate-bar button.on{color:var(--gold)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <button class="profile-btn" id="profileBtn" aria-label="プロフィールを開く">
+      <span class="avatar" id="avatar">漫</span><span id="profileName">ゲスト</span>
+    </button>
+    <div class="counts" aria-label="記録数">
+      <b class="c-want">見たい <span id="cntWant">0</span></b>
+      <b class="c-read">見た <span id="cntRead">0</span></b>
+      <b class="c-skip">見てない <span id="cntSkip">0</span></b>
+    </div>
+  </div>
+
+  <!-- 表紙探し -->
+  <section class="view on" id="view-deck">
+    <div class="chiprow" id="quickChips" aria-label="ジャンルで絞る"></div>
+    <div class="active-filter" id="activeFilter"><span id="activeFilterText"></span>
+      <button id="clearFilter">解除 ✕</button></div>
+    <div class="deck-zone" id="deckZone">
+      <!-- JSが動かないプレビュー（ファイルアプリ／LINE内など）で開かれたときの案内。
+           アプリが起動すると renderDeck() がこの中身を表紙カードに差し替える -->
+      <div class="deck-msg"><div>
+        <span style="font-size:40px">📚</span>
+        <h3>表紙を読み込んでいます…</h3>
+        <p>ずっとこの画面のまま変わらないときは、開き方の問題です。<br>
+        ファイルアプリやLINEのプレビューでは動きません。<br>
+        <b>SafariやChromeでこのファイルを開き直してください。</b><br>
+        （共有ボタン → Safariで開く、など）</p>
+      </div></div>
+    </div>
+    <div class="actions">
+      <button class="act skip" id="btnSkip" aria-label="見てない（左スワイプ）"><span><span class="ic">✕</span><small>見てない</small></span></button>
+      <button class="act read" id="btnRead" aria-label="見た（上スワイプ）"><span><span class="ic">↑</span><small>見た</small></span></button>
+      <button class="act want" id="btnWant" aria-label="見たい（右スワイプ）"><span><span class="ic">♥</span><small>見たい</small></span></button>
+    </div>
+    <div class="undo-row">
+      <button class="ghost" id="btnUndo">↩ ひとつ戻す</button>
+      <button class="ghost" id="btnDetail">作品の詳細</button>
+    </div>
+    <p class="hint">右スワイプ＝見たい ／ 上＝見た ／ 左＝見てない</p>
+  </section>
+
+  <!-- 探す -->
+  <section class="view" id="view-search">
+    <h2 class="sec">タイトルで探す</h2>
+    <form class="searchbar" id="searchForm">
+      <input id="searchInput" type="search" placeholder="例：鬼滅の刃、フリーレン…" autocomplete="off" enterkeyhint="search">
+      <button class="btn" type="submit">検索</button>
+    </form>
+    <div id="searchResults"></div>
+    <h2 class="sec">タグで探す</h2>
+    <p class="note" style="margin:-4px 0 4px">ジャンル・テーマ・読者層は複数選ぶと「全部当てはまる」作品だけ出ます。掲載誌・連載状況・年代とも組み合わせられます。</p>
+    <div id="tagPicker"></div>
+    <div class="rowflex" style="margin-top:6px">
+      <button class="btn" id="tagSearchBtn" style="flex:1">このタグで探す</button>
+      <button class="btn sub" id="tagClearBtn">クリア</button>
+    </div>
+    <div id="tagResults"></div>
+  </section>
+
+  <!-- 記録 -->
+  <section class="view" id="view-library">
+    <h2 class="sec">記録</h2>
+    <div class="chiprow" id="libTabs"></div>
+    <div class="rowflex">
+      <select class="sel" id="libTagSel" aria-label="タグで絞る"></select>
+      <select class="sel" id="libSortSel" aria-label="並び替え">
+        <option value="recent">最近の記録順</option>
+        <option value="rating">星評価が高い順</option>
+        <option value="title">タイトル順</option>
+      </select>
+    </div>
+    <div id="bulkRate"></div>
+    <div id="libGrid"></div>
+  </section>
+
+  <!-- ティア -->
+  <section class="view" id="view-tier">
+    <h2 class="sec">ティア表</h2>
+    <p class="note" style="margin:-4px 0 10px">「見た」作品をS〜Dに並べられます。タグで絞れば「完結済みティア」「ジャンプティア」みたいな表も作れます。表紙をタップすると置き場所を変えられます。</p>
+    <div class="rowflex">
+      <select class="sel" id="tierTagSel" aria-label="ティア表のタグ" style="flex:1;min-width:150px"></select>
+      <button class="btn sub" id="autoTierBtn">星から自動配置</button>
+      <button class="btn" id="posterBtn">画像にする</button>
+    </div>
+    <div id="tierBoard" style="margin-top:14px"></div>
+  </section>
+</div>
+
+<nav class="tabbar" aria-label="画面切り替え">
+  <div class="tabbar-in">
+    <button class="tab on" data-view="deck"><span class="ic">🃏</span>表紙探し</button>
+    <button class="tab" data-view="search"><span class="ic">🔍</span>探す</button>
+    <button class="tab" data-view="library"><span class="ic">📚</span>記録</button>
+    <button class="tab" data-view="tier"><span class="ic">🏆</span>ティア</button>
+  </div>
+</nav>
+
+<div id="sheetRoot"></div>
+<div class="toast" id="toast" role="status"></div>
+<input type="file" id="importFile" accept="application/json,.json" hidden>
+
+<script>
+"use strict";
+/* ============ データ定義 ============ */
+var API = "https://api.tenrai.org/v1";
+var QUICK = [
+  {label:"すべて", id:null},{label:"少年",id:27},{label:"少女",id:25},{label:"青年",id:41},
+  {label:"女性",id:42},{label:"アクション",id:1},{label:"恋愛",id:22},{label:"スポーツ",id:30},
+  {label:"日常",id:36},{label:"コメディ",id:4},{label:"ファンタジー",id:10},{label:"ホラー",id:14},
+  {label:"ミステリー",id:7},{label:"SF",id:24},{label:"ドラマ",id:8},{label:"超常",id:37},
+  {label:"サスペンス",id:45},{label:"異世界",id:62},{label:"受賞作",id:46}
+];
+var DEMOGRAPHICS=[{label:"少年",id:27},{label:"少女",id:25},{label:"青年",id:41},{label:"女性",id:42}];
+var GENRES=[{label:"アクション",id:1},{label:"冒険",id:2},{label:"コメディ",id:4},{label:"ドラマ",id:8},
+ {label:"ファンタジー",id:10},{label:"ホラー",id:14},{label:"ミステリー",id:7},{label:"恋愛",id:22},
+ {label:"SF",id:24},{label:"日常",id:36},{label:"スポーツ",id:30},{label:"超常",id:37},
+ {label:"サスペンス",id:45},{label:"グルメ",id:47},{label:"BL",id:28},{label:"GL",id:26},{label:"受賞作",id:46}];
+var THEMES=[{label:"異世界",id:62},{label:"転生",id:73},{label:"学園",id:23},{label:"歴史",id:13},
+ {label:"心理",id:40},{label:"侍",id:21},{label:"不良",id:55},{label:"探偵",id:39},{label:"武道",id:17},
+ {label:"ロボット",id:18},{label:"医療",id:67},{label:"音楽",id:19},{label:"ミリタリー",id:38},
+ {label:"超能力",id:31},{label:"サバイバル",id:77},{label:"タイムトラベル",id:79},{label:"吸血鬼",id:32},
+ {label:"悪役令嬢",id:81},{label:"魔法少女",id:66},{label:"癒し系",id:63},{label:"ギャグ",id:57},
+ {label:"仕事",id:48},{label:"ゲーム",id:80}];
+var MAGAZINES=[
+ {label:"週刊少年ジャンプ",id:83},{label:"週刊少年マガジン",id:8},{label:"週刊少年サンデー",id:229},
+ {label:"週刊少年チャンピオン",id:206},{label:"少年ジャンプ＋",id:1209},{label:"ジャンプSQ.",id:161},
+ {label:"週刊ヤングジャンプ",id:87},{label:"週刊ヤングマガジン",id:10},{label:"モーニング",id:72},
+ {label:"アフタヌーン",id:4},{label:"ビッグコミックスピリッツ",id:3},{label:"ヤングアニマル",id:2},
+ {label:"ウルトラジャンプ",id:25},{label:"別冊少年マガジン",id:450},{label:"月刊少年マガジン",id:48},
+ {label:"月刊少年ガンガン",id:13},{label:"ヤングガンガン",id:24},{label:"少年エース",id:27},
+ {label:"ヤングエース",id:403},{label:"花とゆめ",id:21},{label:"LaLa",id:11},{label:"デザート",id:95},
+ {label:"別冊マーガレット",id:53},{label:"ベツコミ",id:54},{label:"Cookie",id:15},
+ {label:"月刊Gファンタジー",id:35},{label:"電撃大王",id:23},{label:"ハルタ",id:953},
+ {label:"マガジンポケット",id:1335},{label:"マンガワン",id:1361},{label:"ゲッサン",id:591},
+ {label:"Vジャンプ",id:168},{label:"ビッグコミックオリジナル",id:1},{label:"ビッグコミックスペリオール",id:264},
+ {label:"ビッグガンガン",id:705},{label:"ガンガンJOKER",id:412},{label:"コミックアライブ",id:137},
+ {label:"月刊少年シリウス",id:100},{label:"ヤングキング",id:575},{label:"ヤングキングアワーズ",id:88}];
+var STATUS_OPTS=[{label:"連載中",value:"publishing"},{label:"完結済み",value:"complete"},{label:"休載中",value:"hiatus"}];
+var DECADES=[1970,1980,1990,2000,2010,2020];
+var STATUS_JA={Publishing:"連載中",Finished:"完結済み","On Hiatus":"休載中",Discontinued:"打ち切り","Not yet published":"未発売"};
+var DEMO_JA={Shounen:"少年",Shoujo:"少女",Seinen:"青年",Josei:"女性",Kids:"子供"};
+var GENRE_JA={Action:"アクション",Adventure:"冒険","Avant Garde":"前衛","Award Winning":"受賞作",
+ "Boys Love":"BL",Comedy:"コメディ",Drama:"ドラマ",Fantasy:"ファンタジー","Girls Love":"GL",
+ Gourmet:"グルメ",Horror:"ホラー",Mystery:"ミステリー",Romance:"恋愛","Sci-Fi":"SF",
+ "Slice of Life":"日常",Sports:"スポーツ",Supernatural:"超常",Suspense:"サスペンス",Ecchi:"エッチ",
+ "Adult Cast":"大人主人公",Anthropomorphic:"擬人化",CGDCT:"ゆる日常",Childcare:"子育て",
+ "Combat Sports":"格闘技",Crossdressing:"女装・男装",Delinquents:"不良",Detective:"探偵",
+ Educational:"教育","Gag Humor":"ギャグ",Gore:"ゴア",Harem:"ハーレム","High Stakes Game":"頭脳戦",
+ Historical:"歴史",Idols:"アイドル",Isekai:"異世界",Iyashikei:"癒し系","Love Polygon":"三角関係",
+ "Love Status Quo":"じれったい恋","Magical Sex Shift":"性転換","Mahou Shoujo":"魔法少女",
+ "Martial Arts":"武道",Mecha:"ロボット",Medical:"医療",Memoir:"自伝",Military:"ミリタリー",
+ Music:"音楽",Mythology:"神話","Organized Crime":"裏社会",Otaku:"オタク","Otaku Culture":"オタク",
+ Parody:"パロディ","Performing Arts":"芸能",Pets:"ペット",Psychological:"心理",Racing:"レース",
+ Reincarnation:"転生","Reverse Harem":"逆ハーレム",Samurai:"侍",School:"学園",Showbiz:"芸能界",
+ Space:"宇宙","Super Power":"超能力",Survival:"サバイバル","Team Sports":"団体競技",
+ "Time Travel":"タイムトラベル","Urban Fantasy":"都市ファンタジー",Vampire:"吸血鬼",
+ "Video Game":"ゲーム",Villainess:"悪役令嬢","Visual Arts":"芸術",Workplace:"仕事"};
+var MAG_JA={"Shounen Jump":"週刊少年ジャンプ","Shounen Jump (Weekly)":"週刊少年ジャンプ",
+ "Shounen Jump+":"少年ジャンプ＋","Jump SQ":"ジャンプSQ.","Jump SQ.":"ジャンプSQ.",
+ "Saikyou Jump":"最強ジャンプ","V Jump":"Vジャンプ","Ultra Jump":"ウルトラジャンプ",
+ "Young Jump":"週刊ヤングジャンプ","Young Jump (Weekly)":"週刊ヤングジャンプ",
+ "Grand Jump":"グランドジャンプ","Shounen Magazine":"週刊少年マガジン",
+ "Shounen Magazine (Weekly)":"週刊少年マガジン","Bessatsu Shounen Magazine":"別冊少年マガジン",
+ "Young Magazine":"週刊ヤングマガジン","Young Magazine (Weekly)":"週刊ヤングマガジン",
+ Morning:"モーニング",Afternoon:"アフタヌーン",Dessert:"デザート",
+ "Shounen Sunday":"週刊少年サンデー","Shounen Sunday (Weekly)":"週刊少年サンデー",
+ "Gessan (Shounen Sunday)":"ゲッサン",Gessan:"ゲッサン","Sunday GX":"サンデーGX",
+ "Big Comic Spirits":"ビッグコミックスピリッツ","Big Comic Original":"ビッグコミックオリジナル",
+ "Big Comic Superior":"ビッグコミックスペリオール","Young Animal":"ヤングアニマル",
+ "Young King Ours":"ヤングキングアワーズ","Young King OURs":"ヤングキングアワーズ",
+ "Young Gangan":"ヤングガンガン","Monthly Shounen Gangan":"月刊少年ガンガン","Shounen Gangan":"月刊少年ガンガン",
+ "Monthly Gangan Joker":"月刊ガンガンJOKER","Gangan Joker":"ガンガンJOKER",
+ "Shounen Ace":"少年エース","Young Ace":"ヤングエース","Comic Alive":"コミックアライブ",
+ "Shounen Champion":"週刊少年チャンピオン","Shounen Champion (Weekly)":"週刊少年チャンピオン",
+ "Hana to Yume":"花とゆめ",LaLa:"LaLa",Betsucomi:"ベツコミ","Bessatsu Margaret":"別冊マーガレット",
+ Margaret:"マーガレット",Ribon:"りぼん",Nakayoshi:"なかよし",Ciao:"ちゃお",Cookie:"Cookie",
+ "Monthly Comic Zero Sum":"月刊コミックZERO-SUM","Dengeki Daioh":"月刊コミック電撃大王",
+ "Monthly Comic Dengeki Daioh":"月刊コミック電撃大王","Monthly Shounen Sirius":"月刊少年シリウス",
+ "Shounen Sirius":"月刊少年シリウス","Monthly Shounen Magazine":"月刊少年マガジン",
+ "Monthly Shounen Sunday":"月刊少年サンデー","Manga Time Kirara":"まんがタイムきらら",
+ "Comic Yuri Hime":"コミック百合姫","Young King":"ヤングキング","Big Comic":"ビッグコミック",
+ "Manga Action":"漫画アクション",Harta:"ハルタ","Fellows!":"ハルタ","Comic Bunch":"コミックバンチ",
+ "Magazine Pocket":"マガジンポケット","Magazine pocket":"マガジンポケット","Sunday Webry":"サンデーうぇぶり",
+ "Ura Sunday":"裏サンデー",MangaONE:"マンガワン","Comic Days":"コミックDAYS",
+ GFantasy:"月刊Gファンタジー","Big Gangan":"ビッグガンガン","Kurage Bunch":"くらげバンチ",
+ "Sho-Comi":"少女コミック","Comic Corona":"コミックコロナ","Comic Gardo":"コミックガルド"};
+var TIERS=["S","A","B","C","D"];
+var TIER_COLORS={S:"#e4572e",A:"#f08c1e",B:"#e8b90f",C:"#5da85f",D:"#3e63b8"};
+var STATUS_LABEL={want:"見たい",read:"見た",skip:"見てない"};
+
+/* ============ 保存（この端末の中だけ。アカウント不要） ============ */
+var STORE_KEY="manga-swipe-public-v1";
+var store=loadStore();
+function loadStore(){
+  try{
+    var raw=localStorage.getItem(STORE_KEY);
+    if(raw){var s=JSON.parse(raw);if(s&&s.profiles&&s.profiles.length)return s;}
+  }catch(e){}
+  return {profiles:[{id:"p1",name:"ゲスト"}],activeId:"p1",records:{p1:{}}};
+}
+function saveStore(){
+  try{localStorage.setItem(STORE_KEY,JSON.stringify(store));}
+  catch(e){toast("保存容量がいっぱいです。記録を書き出して整理してください");}
+}
+function activeProfile(){
+  for(var i=0;i<store.profiles.length;i++)if(store.profiles[i].id===store.activeId)return store.profiles[i];
+  return store.profiles[0];
+}
+function myRecords(){
+  if(!store.records[store.activeId])store.records[store.activeId]={};
+  return store.records[store.activeId];
+}
+function recordOf(id){return myRecords()[id]||null;}
+function setRecord(card,patch){
+  var recs=myRecords();var cur=recs[card.id]||{card:card,status:null,rating:null,tier:null,memo:"",customTags:[],updatedAt:0};
+  cur.card=card;
+  for(var k in patch)cur[k]=patch[k];
+  cur.updatedAt=Date.now();
+  if(!cur.status){delete recs[card.id];}
+  else recs[card.id]=cur;
+  saveStore();renderCounts();
+  return recs[card.id]||null;
+}
+function counts(){
+  var c={want:0,read:0,skip:0,unrated:0};var recs=myRecords();
+  for(var id in recs){var r=recs[id];if(c[r.status]!==undefined)c[r.status]++;
+    if(r.status==="read"&&!r.rating)c.unrated++;}
+  return c;
+}
+function renderCounts(){
+  var c=counts();
+  document.getElementById("cntWant").textContent=c.want;
+  document.getElementById("cntRead").textContent=c.read;
+  document.getElementById("cntSkip").textContent=c.skip;
+  var p=activeProfile();
+  document.getElementById("profileName").textContent=p.name;
+  document.getElementById("avatar").textContent=(p.name||"漫").slice(0,1);
+}
+
+/* ============ 小物 ============ */
+function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){
+  return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+var toastTimer=null;
+function toast(msg){
+  var t=document.getElementById("toast");t.textContent=msg;t.classList.add("show");
+  clearTimeout(toastTimer);toastTimer=setTimeout(function(){t.classList.remove("show");},2400);
+}
+function metaLine(card){
+  var parts=[];
+  if(card.authors&&card.authors.length)parts.push(card.authors.join(" / "));
+  if(card.year)parts.push(card.year+"年〜");
+  if(card.volumes)parts.push("全"+card.volumes+"巻");
+  else if(card.chapters)parts.push(card.chapters+"話");
+  if(card.score)parts.push("★"+Number(card.score).toFixed(2));
+  return parts.join(" ・ ");
+}
+function tagsHtml(card,limit){
+  return (card.tags||[]).slice(0,limit||8).map(function(t){
+    return '<span class="tag k-'+esc(t.kind)+'">'+esc(t.label)+"</span>";}).join("");
+}
+function starsText(rating){
+  if(!rating)return "";
+  var s="";for(var i=1;i<=5;i++)s+=i<=rating?"★":"☆";return s;
+}
+
+/* ============ 作品データの整形・自動タグ ============ */
+function magazineJa(name){
+  return MAG_JA[name]||MAG_JA[name.replace(/\s*\((Weekly|Monthly)\)$/,"")]||name;
+}
+function normalize(m){
+  var tags=[],seen={};
+  function push(label,kind){if(label&&!seen[label]){seen[label]=1;tags.push({label:label,kind:kind});}}
+  if(m.status)push(STATUS_JA[m.status]||m.status,"status");
+  (m.serializations||[]).forEach(function(s){push(magazineJa(s.name),"magazine");});
+  (m.demographics||[]).forEach(function(d){push(DEMO_JA[d.name]||d.name,"demographic");});
+  (m.genres||[]).forEach(function(g){push(GENRE_JA[g.name]||g.name,"genre");});
+  (m.themes||[]).forEach(function(t){push(GENRE_JA[t.name]||t.name,"theme");});
+  var year=null;
+  if(m.published&&m.published.from){var y=Number(String(m.published.from).slice(0,4));
+    if(y>1900)year=y;}
+  if(year)push(Math.floor(year/10)*10+"年代","decade");
+  var img=(m.images&&m.images.jpg)||{};
+  return {
+    id:m.mal_id,
+    title:m.title_japanese||m.title||"(無題)",
+    titleEn:m.title||"",
+    cover:img.large_image_url||img.image_url||"",
+    coverSmall:img.image_url||img.large_image_url||"",
+    authors:(m.authors||[]).map(function(a){
+      var p=String(a.name).split(",").map(function(x){return x.trim();});
+      return p.length===2&&p[0]&&p[1]?p[1]+" "+p[0]:a.name;}),
+    year:year,volumes:m.volumes||null,chapters:m.chapters||null,
+    score:m.score||null,members:m.members||0,
+    synopsis:m.synopsis||"",url:m.url||"",tags:tags
+  };
+}
+function fetchJson(path,attempt){
+  attempt=attempt||0;
+  var ctrl=(typeof AbortController!=="undefined")?new AbortController():null;
+  var timer=ctrl?setTimeout(function(){ctrl.abort();},12000):null;
+  var opts={headers:{Accept:"application/json"}};
+  if(ctrl)opts.signal=ctrl.signal;
+  return fetch(API+path,opts).then(function(res){
+    if(timer)clearTimeout(timer);
+    if(res.status===429&&attempt<3){
+      return new Promise(function(r){setTimeout(r,1200*(attempt+1));})
+        .then(function(){return fetchJson(path,attempt+1);});
+    }
+    if(!res.ok)throw new Error("source "+res.status);
+    return res.json();
+  },function(err){
+    if(timer)clearTimeout(timer);
+    /* 通信が固まった／切れたときは1回だけ自動でやり直す */
+    if(attempt<1){
+      return new Promise(function(r){setTimeout(r,800);})
+        .then(function(){return fetchJson(path,attempt+1);});
+    }
+    throw err;
+  });
+}
+function tagParams(q,limit,page){
+  var p=new URLSearchParams({order_by:"members",sort:"desc",type:"manga",sfw:"true",
+    limit:String(limit),page:String(page)});
+  if(q.genreIds.length)p.set("genres",q.genreIds.join(","));
+  if(q.magazineId)p.set("magazines",String(q.magazineId));
+  if(q.status)p.set("status",q.status);
+  if(q.decade){p.set("start_date",q.decade+"-01-01");p.set("end_date",(q.decade+9)+"-12-31");}
+  return p.toString();
+}
+function isFiltered(q){return q.genreIds.length>0||!!q.magazineId||!!q.status||!!q.decade;}
+function queryLabels(q){
+  var labels=[];var all=DEMOGRAPHICS.concat(GENRES,THEMES);
+  q.genreIds.forEach(function(id){
+    for(var i=0;i<all.length;i++)if(all[i].id===id)labels.push(all[i].label);});
+  if(q.magazineId)for(var i=0;i<MAGAZINES.length;i++)
+    if(MAGAZINES[i].id===q.magazineId)labels.push(MAGAZINES[i].label);
+  if(q.status)STATUS_OPTS.forEach(function(o){if(o.value===q.status)labels.push(o.label);});
+  if(q.decade)labels.push(q.decade+"年代");
+  return labels;
+}
+function emptyQuery(){return {genreIds:[],magazineId:null,status:null,decade:null};}
+function cloneQuery(q){return {genreIds:q.genreIds.slice(),magazineId:q.magazineId,status:q.status,decade:q.decade};}
+
+/* ============ 表紙探しデッキ ============ */
+var deck={queue:[],page:1,hasMore:true,loading:false,error:false,query:emptyQuery(),quickId:null,history:[]};
+function deckSignature(){return JSON.stringify(deck.query)+"|"+store.activeId;}
+var deckSig="";
+function resetDeck(){
+  deck.queue=[];deck.page=1;deck.hasMore=true;deck.error=false;deck.history=[];
+  deckSig=deckSignature();renderDeck();loadDeck();
+}
+function loadDeck(){
+  if(deck.loading||!deck.hasMore)return;
+  deck.loading=true;deck.error=false;renderDeck();
+  var sig=deckSignature();
+  var collected=[];var page=deck.page;var hasMore=true;var hops=0;
+  function step(){
+    if(sig!==deckSignature()){deck.loading=false;return;}
+    if(collected.length>=20||!hasMore||hops>=6){
+      deck.page=page;deck.hasMore=hasMore;
+      var known={};deck.queue.forEach(function(c){known[c.id]=1;});
+      collected.forEach(function(c){if(!known[c.id])deck.queue.push(c);});
+      deck.loading=false;renderDeck();return;
+    }
+    hops++;
+    var path=isFiltered(deck.query)
+      ?"/manga?"+tagParams(deck.query,25,page)
+      :"/top/manga?filter=bypopularity&type=manga&sfw=true&limit=25&page="+page;
+    fetchJson(path).then(function(data){
+      hasMore=!!(data.pagination&&data.pagination.has_next_page);
+      if(!data.data||!data.data.length)hasMore=false;
+      (data.data||[]).forEach(function(m){
+        var card=normalize(m);
+        if(!recordOf(card.id)&&card.cover)collected.push(card);
+      });
+      page++;step();
+    }).catch(function(){
+      deck.loading=false;
+      if(collected.length){deck.page=page;deck.queue=deck.queue.concat(collected);}
+      else deck.error=true;
+      renderDeck();
+    });
+  }
+  step();
+}
+function cardHtml(card,behind){
+  return '<article class="card'+(behind?" behind":"")+'" '+(behind?"":'id="topCard"')+'>'
+    +'<img class="cover" src="'+esc(card.cover)+'" alt="'+esc(card.title)+'の表紙" draggable="false" onerror="this.style.display=\'none\'">'
+    +(behind?"":'<div class="stamp want">見たい</div><div class="stamp skip">見てない</div><div class="stamp read">見た</div>')
+    +'<div class="shade"><h2>'+esc(card.title)+'</h2>'
+    +'<div class="meta">'+esc(metaLine(card))+'</div>'
+    +'<div class="tags">'+tagsHtml(card,7)+'</div></div></article>';
+}
+function renderDeck(){
+  var zone=document.getElementById("deckZone");
+  var labels=queryLabels(deck.query);
+  var af=document.getElementById("activeFilter");
+  if(labels.length){af.classList.add("show");
+    document.getElementById("activeFilterText").textContent="絞り込み中："+labels.join(" ＋ ");}
+  else af.classList.remove("show");
+  if(!deck.queue.length){
+    if(deck.loading){
+      zone.innerHTML='<div class="deck-msg"><div><div class="spinner"></div>'
+        +'<h3>表紙を集めています…</h3><p>人気の作品から順に出てきます</p></div></div>';
+    }else if(deck.error){
+      zone.innerHTML='<div class="deck-msg"><div><span style="font-size:40px">📡</span>'
+        +'<h3>漫画データを取得できませんでした</h3><p>電波のいいところで、少し待ってからもう一度どうぞ。</p>'
+        +'<button class="btn" id="deckRetry">再試行</button></div></div>';
+      document.getElementById("deckRetry").onclick=function(){deck.hasMore=true;loadDeck();};
+    }else{
+      zone.innerHTML='<div class="deck-msg"><div><span style="font-size:40px">🎉</span>'
+        +'<h3>この棚は全部仕分けました</h3><p>絞り込みを変えるか、記録やティア表を見てみてください。</p>'
+        +'<button class="btn" id="deckClear">絞り込みを解除</button></div></div>';
+      document.getElementById("deckClear").onclick=function(){setDeckQuery(emptyQuery(),null);};
+    }
+    return;
+  }
+  var html="";
+  if(deck.queue[1])html+=cardHtml(deck.queue[1],true);
+  html+=cardHtml(deck.queue[0],false);
+  zone.innerHTML=html;
+  bindSwipe(document.getElementById("topCard"));
+  if(deck.queue.length<=6)loadDeck();
+}
+function judge(status){
+  var card=deck.queue[0];if(!card)return;
+  deck.history.push(card);
+  deck.queue.shift();
+  /* スワイプ中は仕分けだけ。星評価などの詳しい入力は後回し（記録タブでまとめて評価） */
+  setRecord(card,{status:status});
+  renderDeck();
+}
+function judgeAnimated(status){
+  var el=document.getElementById("topCard");
+  if(!el||!deck.queue.length)return;
+  var x=status==="want"?window.innerWidth:status==="skip"?-window.innerWidth:0;
+  var y=status==="read"?-window.innerHeight*0.8:60;
+  el.style.transition="transform .28s ease-in,opacity .28s";
+  el.style.transform="translate("+x+"px,"+y+"px) rotate("+(x?x/18:0)+"deg)";
+  el.style.opacity="0";
+  setTimeout(function(){judge(status);},240);
+}
+function bindSwipe(el){
+  if(!el)return;
+  var sx=0,sy=0,dx=0,dy=0,dragging=false;
+  var stamps={want:el.querySelector(".stamp.want"),skip:el.querySelector(".stamp.skip"),
+              read:el.querySelector(".stamp.read")};
+  el.addEventListener("pointerdown",function(e){
+    dragging=true;sx=e.clientX;sy=e.clientY;dx=0;dy=0;
+    el.setPointerCapture(e.pointerId);el.style.transition="none";
+  });
+  el.addEventListener("pointermove",function(e){
+    if(!dragging)return;
+    dx=e.clientX-sx;dy=e.clientY-sy;
+    el.style.transform="translate("+dx+"px,"+dy+"px) rotate("+(dx/16)+"deg)";
+    stamps.want.style.opacity=dx>24?Math.min(1,(dx-24)/70):0;
+    stamps.skip.style.opacity=dx<-24?Math.min(1,(-dx-24)/70):0;
+    stamps.read.style.opacity=(dy<-24&&Math.abs(dy)>Math.abs(dx))?Math.min(1,(-dy-24)/70):0;
+  });
+  function end(){
+    if(!dragging)return;dragging=false;
+    var T=88;
+    if(dy<-T&&Math.abs(dy)>Math.abs(dx))return fly(0,-window.innerHeight*0.85,"read");
+    if(dx>T)return fly(window.innerWidth,dy,"want");
+    if(dx<-T)return fly(-window.innerWidth,dy,"skip");
+    el.style.transition="transform .25s ease-out";
+    el.style.transform="";
+    stamps.want.style.opacity=stamps.skip.style.opacity=stamps.read.style.opacity=0;
+  }
+  function fly(x,y,status){
+    el.style.transition="transform .26s ease-in,opacity .26s";
+    el.style.transform="translate("+x+"px,"+y+"px) rotate("+(x?x/18:0)+"deg)";
+    el.style.opacity="0";
+    setTimeout(function(){judge(status);},220);
+  }
+  el.addEventListener("pointerup",end);
+  el.addEventListener("pointercancel",end);
+}
+function setDeckQuery(q,quickId){
+  deck.query=cloneQuery(q);deck.quickId=quickId;
+  renderQuickChips();resetDeck();
+}
+function renderQuickChips(){
+  var row=document.getElementById("quickChips");
+  /* 「タグで絞る」は横スクロールしなくても押せるよう一番前に置く */
+  var html='<button class="chip filter-btn" id="deckFilterBtn">⚙ タグで絞る</button>';
+  html+=QUICK.map(function(o){
+    var on=(deck.quickId===o.id&&!isFiltered(deck.query))||(o.id!==null&&deck.quickId===o.id);
+    if(o.id===null)on=!isFiltered(deck.query);
+    return '<button class="chip'+(on?" on":"")+'" data-quick="'+(o.id===null?"":o.id)+'">'+esc(o.label)+"</button>";
+  }).join("");
+  row.innerHTML=html;
+  row.querySelectorAll("[data-quick]").forEach(function(b){
+    b.onclick=function(){
+      var id=b.getAttribute("data-quick");
+      if(id==="")setDeckQuery(emptyQuery(),null);
+      else{var q=emptyQuery();q.genreIds=[Number(id)];setDeckQuery(q,Number(id));}
+    };
+  });
+  document.getElementById("deckFilterBtn").onclick=function(){openDeckFilter();};
+}
+
+/* ============ シート共通 ============ */
+function openSheet(html){
+  var root=document.getElementById("sheetRoot");
+  root.innerHTML='<div class="overlay" id="overlay"><div class="sheet" role="dialog" aria-modal="true">'
+    +'<div class="grab"></div>'+html+"</div></div>";
+  document.getElementById("overlay").addEventListener("click",function(e){
+    if(e.target.id==="overlay")closeSheet();});
+  return root.querySelector(".sheet");
+}
+function closeSheet(){document.getElementById("sheetRoot").innerHTML="";}
+
+/* ============ タグ選択UI（探す／デッキ絞り込み共通） ============ */
+function tagPickerHtml(prefix){
+  function group(title,items,kind){
+    return '<div class="tag-group"><h4>'+title+'</h4><div class="tag-wrap">'
+      +items.map(function(o){
+        return '<button type="button" class="tchip" data-'+prefix+'-kind="'+kind+'" data-val="'
+          +esc(o.id!==undefined?o.id:o.value)+'">'+esc(o.label)+"</button>";}).join("")
+      +"</div></div>";
+  }
+  return group("読者層",DEMOGRAPHICS,"genre")+group("ジャンル",GENRES,"genre")
+    +group("テーマ",THEMES,"genre")+group("掲載誌",MAGAZINES,"magazine")
+    +group("連載状況",STATUS_OPTS,"status")
+    +group("年代",DECADES.map(function(d){return {label:d+"年代",value:d};}),"decade");
+}
+function bindTagPicker(root,prefix,query,onChange){
+  function paint(){
+    root.querySelectorAll("[data-"+prefix+"-kind]").forEach(function(b){
+      var kind=b.getAttribute("data-"+prefix+"-kind"),val=b.getAttribute("data-val");
+      var on=kind==="genre"?query.genreIds.indexOf(Number(val))>=0
+        :kind==="magazine"?query.magazineId===Number(val)
+        :kind==="status"?query.status===val
+        :query.decade===Number(val);
+      b.classList.toggle("on",on);
+    });
+  }
+  root.querySelectorAll("[data-"+prefix+"-kind]").forEach(function(b){
+    b.onclick=function(){
+      var kind=b.getAttribute("data-"+prefix+"-kind"),val=b.getAttribute("data-val");
+      if(kind==="genre"){
+        var id=Number(val),i=query.genreIds.indexOf(id);
+        if(i>=0)query.genreIds.splice(i,1);
+        else if(query.genreIds.length<8)query.genreIds.push(id);
+        else toast("ジャンル系は8個まで選べます");
+      }else if(kind==="magazine"){
+        query.magazineId=query.magazineId===Number(val)?null:Number(val);
+      }else if(kind==="status"){
+        query.status=query.status===val?null:val;
+      }else{
+        query.decade=query.decade===Number(val)?null:Number(val);
+      }
+      paint();if(onChange)onChange();
+    };
+  });
+  paint();
+  return paint;
+}
+function openDeckFilter(){
+  var q=cloneQuery(deck.query);
+  var sheet=openSheet("<h3>表紙探しをタグで絞る</h3>"
+    +'<p class="note">「ジャンプ＋完結済み」「少女＋恋愛」みたいな棚だけスワイプできます。</p>'
+    +tagPickerHtml("df")
+    +'<button class="btn" id="dfApply">この棚でスワイプする</button>'
+    +'<button class="btn sub" id="dfClear">絞り込みを解除</button>');
+  bindTagPicker(sheet,"df",q);
+  sheet.querySelector("#dfApply").onclick=function(){closeSheet();setDeckQuery(q,null);};
+  sheet.querySelector("#dfClear").onclick=function(){closeSheet();setDeckQuery(emptyQuery(),null);};
+}
+
+/* ============ 作品タイル・詳細シート ============ */
+function tileHtml(card){
+  var rec=recordOf(card.id);
+  return '<button class="tile" data-tile="'+card.id+'"><span class="ph" style="display:block">'
+    +'<img src="'+esc(card.coverSmall||card.cover)+'" alt="'+esc(card.title)+'の表紙" loading="lazy">'
+    +(rec?'<span class="badge '+rec.status+'">'+STATUS_LABEL[rec.status]+(rec.tier?" ・ "+rec.tier:"")+"</span>":"")
+    +'</span><span class="t">'+esc(card.title)+"</span>"
+    +(rec&&rec.rating?'<span class="stars-line">'+starsText(rec.rating)+"</span>":"")
+    +'<span class="s" style="display:block">'+esc(metaLine(card))+"</span></button>";
+}
+function bindTiles(root,cards){
+  var byId={};cards.forEach(function(c){byId[c.id]=c;});
+  root.querySelectorAll("[data-tile]").forEach(function(b){
+    b.onclick=function(){openDetail(byId[b.getAttribute("data-tile")]);};
+  });
+}
+function tagQueryForTag(tag){
+  var q=emptyQuery();
+  if(tag.kind==="magazine"){
+    for(var i=0;i<MAGAZINES.length;i++)if(MAGAZINES[i].label===tag.label){q.magazineId=MAGAZINES[i].id;return q;}
+    return null;
+  }
+  if(tag.kind==="status"){
+    for(var j=0;j<STATUS_OPTS.length;j++)if(STATUS_OPTS[j].label===tag.label){q.status=STATUS_OPTS[j].value;return q;}
+    return null;
+  }
+  if(tag.kind==="decade"){
+    var d=Number(tag.label.replace("年代",""));
+    if(DECADES.indexOf(d)>=0){q.decade=d;return q;}
+    return null;
+  }
+  var all=DEMOGRAPHICS.concat(GENRES,THEMES);
+  for(var k=0;k<all.length;k++)if(all[k].label===tag.label){q.genreIds=[all[k].id];return q;}
+  return null;
+}
+function openDetail(card,onClose){
+  if(!card)return;
+  var rec=recordOf(card.id);
+  var state={status:rec?rec.status:null,rating:rec?rec.rating:null,tier:rec?rec.tier:null};
+  var sheet=openSheet(
+    '<div class="detail-head"><img src="'+esc(card.cover)+'" alt="'+esc(card.title)+'の表紙">'
+    +"<div><h3>"+esc(card.title)+'</h3><div class="meta">'+esc(metaLine(card))
+    +(card.titleEn&&card.titleEn!==card.title?"<br>"+esc(card.titleEn):"")+"</div></div></div>"
+    +'<div class="detail-tags">'+(card.tags||[]).map(function(t,i){
+        return '<button class="dtag k-'+esc(t.kind)+'" data-dtag="'+i+'">'+esc(t.label)+"</button>";}).join("")
+    +"</div>"
+    +(card.synopsis?'<p class="synopsis">'+esc(card.synopsis)+"</p>":"")
+    +'<div class="seg" id="dSeg">'
+    +["want","read","skip"].map(function(s){
+        return '<button data-status="'+s+'">'+STATUS_LABEL[s]+"</button>";}).join("")
+    +"</div>"
+    +'<div class="field-label">星評価（後でまとめてでもOK）</div>'
+    +'<div class="star-btns" id="dStars">'
+    +[1,2,3,4,5].map(function(n){return '<button data-star="'+n+'" aria-label="星'+n+'">★</button>';}).join("")
+    +"</div>"
+    +'<div class="field-label">ティア（見た作品）</div>'
+    +'<div class="tier-btns" id="dTiers">'
+    +TIERS.map(function(t){return '<button data-tier="'+t+'" style="--c:'+TIER_COLORS[t]+'">'+t+"</button>";}).join("")
+    +"</div>"
+    +'<div class="field-label">自分のタグ（カンマ区切り）</div>'
+    +'<input class="text" id="dCustom" placeholder="例：泣ける, 何度も読みたい" value="'
+    +esc(rec?(rec.customTags||[]).join(", "):"")+'">'
+    +'<div class="field-label">メモ</div>'
+    +'<textarea class="text" id="dMemo" placeholder="感想をひとこと">'+esc(rec?rec.memo||"":"")+"</textarea>"
+    +'<button class="btn" id="dSave">保存する</button>'
+    +(rec?'<button class="btn sub danger" id="dRemove">記録を消して未仕分けに戻す</button>':"")
+    +'<button class="btn sub" id="dClose">閉じる</button>');
+  function paint(){
+    sheet.querySelectorAll("#dSeg button").forEach(function(b){
+      var s=b.getAttribute("data-status");
+      b.className=state.status===s?"on-"+s:"";
+    });
+    sheet.querySelectorAll("#dStars button").forEach(function(b){
+      b.classList.toggle("on",Number(b.getAttribute("data-star"))<=(state.rating||0));
+    });
+    sheet.querySelectorAll("#dTiers button").forEach(function(b){
+      var t=b.getAttribute("data-tier"),on=state.tier===t;
+      b.classList.toggle("on",on);
+      b.style.background=on?TIER_COLORS[t]:"";
+      b.style.borderColor=on?TIER_COLORS[t]:"";
+    });
+  }
+  paint();
+  sheet.querySelectorAll("#dSeg button").forEach(function(b){
+    b.onclick=function(){state.status=b.getAttribute("data-status");paint();};});
+  sheet.querySelectorAll("#dStars button").forEach(function(b){
+    b.onclick=function(){
+      var n=Number(b.getAttribute("data-star"));
+      state.rating=state.rating===n?null:n;
+      if(state.rating&&!state.status)state.status="read";
+      paint();};});
+  sheet.querySelectorAll("#dTiers button").forEach(function(b){
+    b.onclick=function(){
+      var t=b.getAttribute("data-tier");
+      state.tier=state.tier===t?null:t;
+      if(state.tier)state.status="read";
+      paint();};});
+  sheet.querySelectorAll("[data-dtag]").forEach(function(b){
+    b.onclick=function(){
+      var tag=card.tags[Number(b.getAttribute("data-dtag"))];
+      var q=tagQueryForTag(tag);
+      if(!q){toast("このタグでは検索できません");return;}
+      closeSheet();switchView("search");
+      searchQuery=q;paintSearchPicker();runTagSearch(true);
+    };});
+  sheet.querySelector("#dSave").onclick=function(){
+    if(!state.status){toast("見たい／見た／見てない のどれか選んでください");return;}
+    var custom=sheet.querySelector("#dCustom").value.split(/[,、]/)
+      .map(function(s){return s.trim();}).filter(Boolean).slice(0,20);
+    setRecord(card,{status:state.status,rating:state.rating,tier:state.tier,
+      customTags:custom,memo:sheet.querySelector("#dMemo").value.trim().slice(0,500)});
+    toast("「"+card.title+"」を記録しました");
+    closeSheet();refreshCurrentView();if(onClose)onClose();
+  };
+  var rm=sheet.querySelector("#dRemove");
+  if(rm)rm.onclick=function(){
+    var recs=myRecords();delete recs[card.id];saveStore();renderCounts();
+    toast("記録を消しました");closeSheet();refreshCurrentView();if(onClose)onClose();
+  };
+  sheet.querySelector("#dClose").onclick=closeSheet;
+}
+
+/* ============ 探す（タイトル／タグ） ============ */
+var searchQuery=emptyQuery(),paintSearchPicker=null,tagPage=1,tagHasMore=false,tagCards=[];
+function runTitleSearch(q){
+  var box=document.getElementById("searchResults");
+  box.innerHTML='<div class="empty"><div class="spinner"></div>探しています…</div>';
+  fetchJson("/manga?q="+encodeURIComponent(q)+"&order_by=members&sort=desc&sfw=true&limit=18")
+    .then(function(data){
+      var cards=(data.data||[]).filter(function(m){
+        return !m.type||["Manga","One-shot","Manhwa","Manhua"].indexOf(m.type)>=0;
+      }).map(normalize).filter(function(c){return c.cover;});
+      if(!cards.length){box.innerHTML='<div class="empty"><span class="big">🔍</span>見つかりませんでした。別の表記でも試してみてください。</div>';return;}
+      box.innerHTML='<div class="grid">'+cards.map(tileHtml).join("")+"</div>";
+      bindTiles(box,cards);
+    }).catch(function(){
+      box.innerHTML='<div class="empty"><span class="big">📡</span>検索できませんでした。少し待ってからもう一度どうぞ。</div>';
+    });
+}
+function runTagSearch(reset){
+  var box=document.getElementById("tagResults");
+  if(reset){tagPage=1;tagCards=[];box.innerHTML='<div class="empty"><div class="spinner"></div>探しています…</div>';}
+  var labels=queryLabels(searchQuery);
+  fetchJson("/manga?"+tagParams(searchQuery,24,tagPage)).then(function(data){
+    tagHasMore=!!(data.pagination&&data.pagination.has_next_page);
+    var cards=(data.data||[]).map(normalize).filter(function(c){return c.cover;});
+    tagCards=tagCards.concat(cards);tagPage++;
+    if(!tagCards.length){
+      box.innerHTML='<div class="empty"><span class="big">🏷️</span>この組み合わせの作品は見つかりませんでした。</div>';return;
+    }
+    box.innerHTML='<h2 class="sec">'+esc(labels.length?labels.join(" ＋ "):"人気順")+'</h2>'
+      +'<div class="grid">'+tagCards.map(tileHtml).join("")+"</div>"
+      +(tagHasMore?'<button class="btn sub" id="tagMore" style="width:100%;margin-top:16px">もっと見る</button>':"");
+    bindTiles(box,tagCards);
+    var more=document.getElementById("tagMore");
+    if(more)more.onclick=function(){more.disabled=true;more.textContent="読み込み中…";runTagSearch(false);};
+    if(reset)box.scrollIntoView({behavior:"smooth",block:"start"});
+  }).catch(function(){
+    box.innerHTML='<div class="empty"><span class="big">📡</span>タグ検索できませんでした。少し待ってからもう一度どうぞ。</div>';
+  });
+}
+
+/* ============ 記録・まとめて評価 ============ */
+var libTab="all",bulkMode=false,bulkQueue=[],bulkTotal=0,bulkDone=0;
+function allRecordList(){
+  var recs=myRecords(),list=[];
+  for(var id in recs)list.push(recs[id]);
+  return list;
+}
+function recordTags(rec){
+  var labels=(rec.card.tags||[]).map(function(t){return t.label;});
+  return labels.concat(rec.customTags||[]);
+}
+function tagOptionsFrom(records){
+  var seen={},out=[];
+  records.forEach(function(r){recordTags(r).forEach(function(l){
+    if(!seen[l]){seen[l]=1;out.push(l);}});});
+  return out.sort(function(a,b){return a.localeCompare(b,"ja");});
+}
+function fillTagSelect(sel,records,current,allLabel){
+  var opts=tagOptionsFrom(records);
+  sel.innerHTML='<option value="">'+esc(allLabel)+"</option>"
+    +opts.map(function(l){return '<option value="'+esc(l)+'"'+(l===current?" selected":"")+">"+esc(l)+"</option>";}).join("");
+  if(current&&opts.indexOf(current)<0)sel.value="";
+  return sel.value;
+}
+function renderLibrary(){
+  var c=counts();
+  var tabs=[{id:"all",label:"すべて"},{id:"want",label:"見たい "+c.want},
+    {id:"read",label:"見た "+c.read},{id:"skip",label:"見てない "+c.skip},
+    {id:"unrated",label:"未評価 ★ "+c.unrated}];
+  var tabRow=document.getElementById("libTabs");
+  tabRow.innerHTML=tabs.map(function(t){
+    return '<button class="chip'+(libTab===t.id?" on":"")+'" data-libtab="'+t.id+'">'+esc(t.label)+"</button>";
+  }).join("");
+  tabRow.querySelectorAll("[data-libtab]").forEach(function(b){
+    b.onclick=function(){libTab=b.getAttribute("data-libtab");bulkMode=false;renderLibrary();};});
+
+  var records=allRecordList();
+  var tagSel=document.getElementById("libTagSel");
+  var tag=fillTagSelect(tagSel,records,tagSel.value,"タグ：すべて");
+  var sort=document.getElementById("libSortSel").value;
+
+  /* まとめて評価バナー／モード */
+  var bulk=document.getElementById("bulkRate");
+  var unrated=records.filter(function(r){return r.status==="read"&&!r.rating;})
+    .sort(function(a,b){return b.updatedAt-a.updatedAt;});
+  /* ロケット鉛筆方式：1画面に1作品、星を付けたら次がどんどん出てくる */
+  if(bulkMode){
+    bulkQueue=bulkQueue.filter(function(id){
+      var r=recordOf(id);return r&&r.status==="read"&&!r.rating;});
+    if(!bulkQueue.length&&unrated.length&&bulkDone===0){
+      bulkQueue=unrated.map(function(r){return r.card.id;});
+      bulkTotal=bulkQueue.length;
+    }
+    var cur=bulkQueue.length?recordOf(bulkQueue[0]):null;
+    if(cur){
+      var pct=bulkTotal?Math.round(bulkDone/bulkTotal*100):0;
+      bulk.innerHTML='<div style="background:var(--surface);border:2px solid var(--gold);border-radius:20px;padding:16px;margin:14px 0;text-align:center">'
+        +'<div class="rowflex"><b>🚀 まとめて評価</b><span class="note">'+(bulkDone+1)+' / '+bulkTotal+' 作品目 ・ 残り '+bulkQueue.length+'</span>'
+        +'<button class="ghost" id="bulkDone" style="margin-left:auto">終わる</button></div>'
+        +'<div style="height:8px;background:var(--surface2);border-radius:99px;margin:10px 0 16px;overflow:hidden">'
+        +'<div style="height:100%;width:'+pct+'%;background:var(--gold);border-radius:99px;transition:width .25s"></div></div>'
+        +'<img src="'+esc(cur.card.cover)+'" alt="'+esc(cur.card.title)+'の表紙" style="width:min(170px,50vw);aspect-ratio:3/4.2;object-fit:cover;border-radius:14px;box-shadow:var(--shadow)">'
+        +'<h3 style="margin:14px 0 4px;font-size:21px;font-family:\'Hiragino Mincho ProN\',\'YuMincho\',serif">'+esc(cur.card.title)+'</h3>'
+        +'<div class="note">'+esc(metaLine(cur.card))+'</div>'
+        +'<div class="detail-tags" style="justify-content:center">'
+        +(cur.card.tags||[]).slice(0,6).map(function(t){
+          return '<span class="dtag k-'+esc(t.kind)+'">'+esc(t.label)+'</span>';}).join("")
+        +'</div>'
+        +'<div class="star-btns" id="bulkStars" style="justify-content:center;margin-top:10px">'
+        +[1,2,3,4,5].map(function(n){
+          return '<button data-n="'+n+'" aria-label="星'+n+'を付けて次へ" style="font-size:44px;padding:4px 6px">★</button>';}).join("")
+        +'</div>'
+        +'<p class="note" style="margin:2px 0 0">星をタップしたら、すぐ次の作品が出てきます</p>'
+        +'<div class="rowflex" style="justify-content:center;margin-top:10px">'
+        +'<button class="btn sub" id="bulkSkip">あとで（後ろに回す）</button>'
+        +'<button class="btn sub" id="bulkDetail">詳しく書く</button></div>'
+        +'</div>';
+      bulk.querySelector("#bulkDone").onclick=function(){
+        bulkMode=false;bulkQueue=[];bulkDone=0;bulkTotal=0;renderLibrary();};
+      bulk.querySelector("#bulkSkip").onclick=function(){
+        bulkQueue.push(bulkQueue.shift());renderLibrary();};
+      bulk.querySelector("#bulkDetail").onclick=function(){openDetail(cur.card);};
+      bulk.querySelectorAll("#bulkStars button").forEach(function(b){
+        b.onclick=function(){
+          var n=Number(b.getAttribute("data-n"));
+          bulk.querySelectorAll("#bulkStars button").forEach(function(x){
+            x.classList.toggle("on",Number(x.getAttribute("data-n"))<=n);});
+          setRecord(cur.card,{status:"read",rating:n});
+          bulkQueue.shift();bulkDone++;
+          setTimeout(function(){
+            if(!bulkQueue.length){
+              bulkMode=false;
+              toast("全部評価しました 🎉（"+bulkDone+"作品）");
+              bulkDone=0;bulkTotal=0;
+            }
+            renderLibrary();
+          },260);
+        };});
+    }else{
+      bulkMode=false;bulk.innerHTML="";
+    }
+  }else if(unrated.length){
+    bulk.innerHTML='<div class="rowflex" style="background:var(--surface);border:1.5px solid var(--gold);border-radius:16px;padding:12px 14px;margin:14px 0">'
+      +"<b>★ 見たけど未評価が "+unrated.length+' 作品あります</b>'
+      +'<button class="btn" id="bulkStart" style="margin-left:auto;padding:10px 16px">🚀 まとめて評価する</button></div>';
+    bulk.querySelector("#bulkStart").onclick=function(){
+      bulkMode=true;bulkQueue=unrated.map(function(r){return r.card.id;});
+      bulkTotal=bulkQueue.length;bulkDone=0;renderLibrary();
+      document.getElementById("bulkRate").scrollIntoView({behavior:"smooth"});};
+  }else{
+    bulk.innerHTML="";
+  }
+
+  var list=records.filter(function(r){
+    if(libTab==="unrated")return r.status==="read"&&!r.rating;
+    if(libTab!=="all")return r.status===libTab;
+    return true;
+  }).filter(function(r){return !tag||recordTags(r).indexOf(tag)>=0;});
+  if(sort==="rating")list.sort(function(a,b){return (b.rating||0)-(a.rating||0)||b.updatedAt-a.updatedAt;});
+  else if(sort==="title")list.sort(function(a,b){return a.card.title.localeCompare(b.card.title,"ja");});
+  else list.sort(function(a,b){return b.updatedAt-a.updatedAt;});
+
+  var grid=document.getElementById("libGrid");
+  if(!list.length){
+    grid.innerHTML='<div class="empty"><span class="big">📚</span>'
+      +(records.length?"この条件の記録はありません。":"まだ記録がありません。<br>表紙探しでスワイプしてみてください。")
+      +"</div>";
+    return;
+  }
+  var cards=list.map(function(r){return r.card;});
+  grid.innerHTML='<div class="grid">'+cards.map(tileHtml).join("")+"</div>";
+  bindTiles(grid,cards);
+}
+
+/* ============ ティア表・ポスター ============ */
+function tierRecords(){
+  var sel=document.getElementById("tierTagSel");
+  var read=allRecordList().filter(function(r){return r.status==="read";});
+  var tag=fillTagSelect(sel,read,sel.value,"タグ：すべて（見た作品）");
+  return {tag:tag,list:read.filter(function(r){return !tag||recordTags(r).indexOf(tag)>=0;})};
+}
+function tierRowHtml(tier,list,clickable){
+  var items=list.filter(function(r){return (r.tier||null)===tier;});
+  var label=tier||"未配置";
+  return '<div class="tier-row'+(tier?"":" unplaced")+'">'
+    +'<div class="tier-label"'+(tier?' style="background:'+TIER_COLORS[tier]+'"':"")+">"+label+"</div>"
+    +'<div class="tier-items">'
+    +(items.length?items.map(function(r){
+        var img='<img src="'+esc(r.card.coverSmall||r.card.cover)+'" alt="'+esc(r.card.title)+'" loading="lazy">';
+        return clickable
+          ?'<button class="tier-cover" data-tiercard="'+r.card.id+'" aria-label="'+esc(r.card.title)+'のティアを変える">'+img+"</button>"
+          :'<span class="tier-cover" style="display:block">'+img+"</span>";
+      }).join(""):'<span class="none">まだありません</span>')
+    +"</div></div>";
+}
+function renderTier(){
+  var data=tierRecords();
+  var board=document.getElementById("tierBoard");
+  if(!data.list.length){
+    board.innerHTML='<div class="empty"><span class="big">🏆</span>'
+      +(data.tag?"このタグの「見た」作品がありません。":"「見た」作品がまだありません。<br>表紙探しで上スワイプすると、ここに並べられます。")
+      +"</div>";
+    return;
+  }
+  board.innerHTML=TIERS.map(function(t){return tierRowHtml(t,data.list,true);}).join("")
+    +tierRowHtml(null,data.list,true);
+  board.querySelectorAll("[data-tiercard]").forEach(function(b){
+    b.onclick=function(){
+      var rec=recordOf(b.getAttribute("data-tiercard"));if(!rec)return;
+      openTierPicker(rec);
+    };});
+}
+function openTierPicker(rec){
+  var sheet=openSheet("<h3>"+esc(rec.card.title)+"</h3>"
+    +'<p class="note">置くティアを選んでください。星評価：'+(rec.rating?starsText(rec.rating):"未評価")+"</p>"
+    +'<div class="tier-btns" style="margin-top:14px">'
+    +TIERS.map(function(t){
+      return '<button data-pick="'+t+'" class="'+(rec.tier===t?"on":"")+'" style="'
+        +(rec.tier===t?"background:"+TIER_COLORS[t]+";border-color:"+TIER_COLORS[t]:"")+'">'+t+"</button>";}).join("")
+    +"</div>"
+    +'<button class="btn sub" id="tpUnplace">未配置に戻す</button>'
+    +'<button class="btn sub" id="tpDetail">作品の詳細・評価を開く</button>'
+    +'<button class="btn sub" id="tpClose">閉じる</button>');
+  sheet.querySelectorAll("[data-pick]").forEach(function(b){
+    b.onclick=function(){
+      setRecord(rec.card,{status:"read",tier:b.getAttribute("data-pick")});
+      closeSheet();renderTier();
+    };});
+  sheet.querySelector("#tpUnplace").onclick=function(){
+    setRecord(rec.card,{status:"read",tier:null});closeSheet();renderTier();};
+  sheet.querySelector("#tpDetail").onclick=function(){openDetail(rec.card);};
+  sheet.querySelector("#tpClose").onclick=closeSheet;
+}
+function posterTitle(tag){return (tag?tag+" " :"")+"漫画ティア表";}
+function openPoster(){
+  var data=tierRecords();
+  if(!data.list.length){toast("「見た」作品がまだありません");return;}
+  var p=activeProfile();
+  var sheet=openSheet("<h3>共有用ポスター</h3>"
+    +'<p class="note">このままスクリーンショットしても、PNG画像として保存してもOKです。</p>'
+    +'<div class="poster" style="margin-top:12px"><h3>'+esc(posterTitle(data.tag))+"</h3>"
+    +'<div class="p-sub">'+esc(p.name)+" ・ 見た "+data.list.length+" 作品</div>"
+    +TIERS.map(function(t){return tierRowHtml(t,data.list,false);}).join("")
+    +'<div class="p-foot">漫画スワイプ記録</div></div>'
+    +'<button class="btn" id="posterPng">PNG画像を保存する</button>'
+    +'<button class="btn sub" id="posterClose">閉じる</button>');
+  sheet.querySelector("#posterClose").onclick=closeSheet;
+  sheet.querySelector("#posterPng").onclick=function(){
+    var btn=this;btn.disabled=true;btn.textContent="画像を作っています…";
+    drawPosterPng(data).then(function(){
+      btn.disabled=false;btn.textContent="PNG画像を保存する";
+      toast("PNGを保存しました。写真アプリやダウンロードを確認してください");
+    }).catch(function(){
+      btn.disabled=false;btn.textContent="PNG画像を保存する";
+      toast("画像を作れませんでした。スクリーンショットでどうぞ");
+    });
+  };
+}
+function loadImg(src){
+  return new Promise(function(resolve){
+    var img=new Image();img.crossOrigin="anonymous";
+    img.onload=function(){resolve(img);};
+    img.onerror=function(){resolve(null);};
+    img.src=src;
+  });
+}
+function drawPosterPng(data){
+  var W=1080,pad=48,labelW=104,coverW=104,coverH=146,gap=14;
+  var perRow=Math.floor((W-pad*2-labelW-gap)/(coverW+gap));
+  var rows=TIERS.map(function(t){
+    return {tier:t,items:data.list.filter(function(r){return r.tier===t;})};});
+  var headerH=190,footH=70;
+  var rowHeights=rows.map(function(r){
+    var lines=Math.max(1,Math.ceil(r.items.length/perRow));
+    return lines*(coverH+gap)+gap;});
+  var H=headerH+rowHeights.reduce(function(a,b){return a+b+16;},0)+footH;
+  var canvas=document.createElement("canvas");canvas.width=W;canvas.height=H;
+  var ctx=canvas.getContext("2d");
+  ctx.fillStyle="#171310";ctx.fillRect(0,0,W,H);
+  ctx.fillStyle="#f6efdd";ctx.font="900 56px 'Hiragino Mincho ProN','Yu Mincho',serif";
+  ctx.fillText(posterTitle(data.tag),pad,92);
+  ctx.fillStyle="#cbbd9d";ctx.font="700 30px sans-serif";
+  ctx.fillText(activeProfile().name+" ・ 見た "+data.list.length+" 作品",pad,142);
+  var jobs=[];
+  var y=headerH;
+  rows.forEach(function(r,i){
+    var rh=rowHeights[i];
+    ctx.fillStyle="#241c13";
+    roundRect(ctx,pad,y,W-pad*2,rh,20);ctx.fill();
+    ctx.fillStyle=TIER_COLORS[r.tier];
+    roundRect(ctx,pad,y,labelW,rh,20);ctx.fill();
+    ctx.fillRect(pad+labelW-20,y,20,rh);
+    ctx.fillStyle="#fff";ctx.font="900 52px sans-serif";ctx.textAlign="center";
+    ctx.fillText(r.tier,pad+labelW/2,y+rh/2+19);ctx.textAlign="left";
+    r.items.forEach(function(rec,j){
+      var cx=pad+labelW+gap+(j%perRow)*(coverW+gap);
+      var cy=y+gap+Math.floor(j/perRow)*(coverH+gap);
+      jobs.push(loadImg(rec.card.coverSmall||rec.card.cover).then(function(img){
+        if(img){ctx.save();roundRect(ctx,cx,cy,coverW,coverH,10);ctx.clip();
+          ctx.drawImage(img,cx,cy,coverW,coverH);ctx.restore();}
+        else{ctx.fillStyle="#3d2f1d";roundRect(ctx,cx,cy,coverW,coverH,10);ctx.fill();
+          ctx.fillStyle="#f6efdd";ctx.font="700 17px sans-serif";
+          wrapText(ctx,rec.card.title,cx+8,cy+28,coverW-16,22,5);}
+      }));
+    });
+    y+=rh+16;
+  });
+  ctx.fillStyle="#9c8c6c";ctx.font="700 24px sans-serif";ctx.textAlign="right";
+  ctx.fillText("漫画スワイプ記録",W-pad,H-28);ctx.textAlign="left";
+  return Promise.all(jobs).then(function(){
+    return new Promise(function(resolve,reject){
+      canvas.toBlob(function(blob){
+        if(!blob)return reject(new Error("blob"));
+        downloadBlob(blob,"manga-tier"+(data.tag?"-"+data.tag:"")+".png");
+        resolve();
+      },"image/png");
+    });
+  });
+}
+function roundRect(ctx,x,y,w,h,r){
+  ctx.beginPath();
+  ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);
+  ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();
+}
+function wrapText(ctx,text,x,y,maxW,lh,maxLines){
+  var line="",lines=0;
+  for(var i=0;i<text.length&&lines<maxLines;i++){
+    if(ctx.measureText(line+text[i]).width>maxW){ctx.fillText(line,x,y);y+=lh;line="";lines++;}
+    line+=text[i];
+  }
+  if(line&&lines<maxLines)ctx.fillText(line,x,y);
+}
+function downloadBlob(blob,name){
+  var a=document.createElement("a");
+  a.href=URL.createObjectURL(blob);a.download=name;
+  document.body.appendChild(a);a.click();
+  setTimeout(function(){URL.revokeObjectURL(a.href);a.remove();},800);
+}
+
+/* ============ プロフィール・引き継ぎ ============ */
+function openProfile(){
+  var p=activeProfile();
+  var sheet=openSheet("<h3>プロフィール</h3>"
+    +'<p class="note">アカウント登録は不要です。記録はこのスマホ（ブラウザ）の中だけに保存されます。'
+    +"家族や友達と1台を分け合うときは、プロフィールを増やして切り替えてください。</p>"
+    +'<div style="margin-top:14px">'
+    +store.profiles.map(function(pr){
+        var n=Object.keys(store.records[pr.id]||{}).length;
+        return '<button class="profile-item'+(pr.id===store.activeId?" on":"")+'" data-profile="'+pr.id+'">'
+          +'<span class="avatar">'+esc((pr.name||"漫").slice(0,1))+"</span>"+esc(pr.name)
+          +'<span class="sub">記録 '+n+" 件"+(pr.id===store.activeId?" ・ 使用中":"")+"</span></button>";
+      }).join("")
+    +"</div>"
+    +'<div class="field-label">表示名（ティア表ポスターにも出ます）</div>'
+    +'<div class="rowflex"><input class="text" id="pfName" maxlength="30" value="'+esc(p.name)+'" style="flex:1;min-width:140px">'
+    +'<button class="btn" id="pfRename" style="margin:0">変更</button></div>'
+    +'<button class="btn sub" id="pfAdd">＋ プロフィールを追加</button>'
+    +(store.profiles.length>1?'<button class="btn sub danger" id="pfDelete">このプロフィールを削除</button>':"")
+    +'<div class="field-label">引き継ぎ・バックアップ</div>'
+    +'<button class="btn sub" id="pfExport">記録をファイルに書き出す（JSON）</button>'
+    +'<button class="btn sub" id="pfImport">記録ファイルを読み込む</button>'
+    +'<button class="btn sub" id="pfHtml">このアプリをHTMLファイルで保存（友達に渡す用）</button>'
+    +'<p class="note" style="margin-top:12px">保存したHTMLは、ファイルアプリやLINEのプレビューでは動きません。'
+    +"SafariやChromeで開いてください（共有ボタン→ブラウザで開く）。ブラウザで開いて「ホーム画面に追加」すると、アプリみたいに使えます。"
+    +"機種変更のときは、書き出したJSONを新しいスマホで読み込んでください。</p>"
+    +'<button class="btn" id="pfClose">閉じる</button>');
+  sheet.querySelectorAll("[data-profile]").forEach(function(b){
+    b.onclick=function(){
+      store.activeId=b.getAttribute("data-profile");saveStore();renderCounts();
+      closeSheet();resetDeck();refreshCurrentView();
+      toast(activeProfile().name+" に切り替えました");
+    };});
+  sheet.querySelector("#pfRename").onclick=function(){
+    var name=sheet.querySelector("#pfName").value.trim().slice(0,30);
+    if(!name){toast("名前を入れてください");return;}
+    p.name=name;saveStore();renderCounts();openProfile();toast("表示名を変更しました");
+  };
+  sheet.querySelector("#pfAdd").onclick=function(){
+    var id="p"+Date.now().toString(36);
+    store.profiles.push({id:id,name:"プロフィール"+(store.profiles.length+1)});
+    store.records[id]={};store.activeId=id;saveStore();renderCounts();
+    resetDeck();refreshCurrentView();openProfile();
+    toast("新しいプロフィールを作りました。名前を変えてください");
+  };
+  var del=sheet.querySelector("#pfDelete");
+  if(del)del.onclick=function(){
+    if(del.getAttribute("data-armed")!=="1"){
+      del.setAttribute("data-armed","1");
+      del.textContent="本当に消しますか？ もう一度タップで削除";
+      return;
+    }
+    store.profiles=store.profiles.filter(function(pr){return pr.id!==p.id;});
+    delete store.records[p.id];
+    store.activeId=store.profiles[0].id;saveStore();renderCounts();
+    resetDeck();refreshCurrentView();openProfile();toast("削除しました");
+  };
+  sheet.querySelector("#pfExport").onclick=function(){
+    var data={app:"manga-swipe",version:1,exportedAt:new Date().toISOString(),
+      profile:{name:p.name},records:myRecords()};
+    downloadBlob(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}),
+      "manga-swipe-"+p.name+".json");
+    toast("記録ファイルを保存しました");
+  };
+  sheet.querySelector("#pfImport").onclick=function(){
+    document.getElementById("importFile").click();};
+  sheet.querySelector("#pfHtml").onclick=function(){
+    /* 今開いているシートや表示中のカード等の「現在の画面状態」を持ち込まず、
+       初期状態のHTMLとして書き出す（そのまま outerHTML を取ると開いたシートや
+       自分の記録数が焼き付いたファイルになってしまう） */
+    var clone=document.documentElement.cloneNode(true);
+    ["#quickChips","#sheetRoot","#tagPicker","#searchResults","#tagResults",
+     "#libTabs","#bulkRate","#libGrid","#tierBoard"].forEach(function(sel){
+      var el=clone.querySelector(sel);if(el)el.innerHTML="";});
+    var zone=clone.querySelector("#deckZone");
+    if(zone)zone.innerHTML=document.getElementById("deckZone").dataset.fallback||zone.innerHTML;
+    ["#cntWant","#cntRead","#cntSkip"].forEach(function(sel){
+      var el=clone.querySelector(sel);if(el)el.textContent="0";});
+    var pn=clone.querySelector("#profileName");if(pn)pn.textContent="ゲスト";
+    var av=clone.querySelector("#avatar");if(av)av.textContent="漫";
+    var af=clone.querySelector("#activeFilter");if(af)af.classList.remove("show");
+    var toastEl=clone.querySelector("#toast");
+    if(toastEl){toastEl.textContent="";toastEl.classList.remove("show");}
+    clone.querySelectorAll(".view").forEach(function(el){
+      el.classList.toggle("on",el.id==="view-deck");});
+    clone.querySelectorAll(".tab").forEach(function(el){
+      el.classList.toggle("on",el.getAttribute("data-view")==="deck");});
+    clone.querySelectorAll("input,textarea").forEach(function(el){
+      el.removeAttribute("value");});
+    var html="<!doctype html>\n"+clone.outerHTML;
+    downloadBlob(new Blob([html],{type:"text/html"}),"manga-swipe.html");
+    toast("HTMLファイルを保存しました。友達にはSafariやChromeで開くよう伝えてください");
+  };
+  sheet.querySelector("#pfClose").onclick=closeSheet;
+}
+function importRecords(file){
+  var reader=new FileReader();
+  reader.onload=function(){
+    try{
+      var data=JSON.parse(reader.result);
+      var recs=data.records||data;
+      if(!recs||typeof recs!=="object")throw new Error("bad");
+      var mine=myRecords(),added=0;
+      for(var id in recs){
+        var r=recs[id];
+        if(r&&r.card&&r.card.id&&STATUS_LABEL[r.status]){mine[r.card.id]=r;added++;}
+      }
+      if(data.profile&&data.profile.name&&activeProfile().name==="ゲスト"){
+        activeProfile().name=String(data.profile.name).slice(0,30);
+      }
+      saveStore();renderCounts();resetDeck();refreshCurrentView();closeSheet();
+      toast(added+" 件の記録を読み込みました");
+    }catch(e){toast("読み込めませんでした。書き出したJSONファイルを選んでください");}
+  };
+  reader.readAsText(file);
+}
+
+/* ============ 画面切り替え・初期化 ============ */
+var currentView="deck";
+function switchView(view){
+  currentView=view;
+  document.querySelectorAll(".view").forEach(function(el){
+    el.classList.toggle("on",el.id==="view-"+view);});
+  document.querySelectorAll(".tab").forEach(function(el){
+    el.classList.toggle("on",el.getAttribute("data-view")===view);});
+  window.scrollTo(0,0);
+  if(view==="library")renderLibrary();
+  if(view==="tier")renderTier();
+  if(view==="deck"&&deckSig!==deckSignature())resetDeck();
+}
+function refreshCurrentView(){
+  deck.queue=deck.queue.filter(function(c){return !recordOf(c.id);});
+  if(currentView==="deck")renderDeck();
+  if(currentView==="library")renderLibrary();
+  if(currentView==="tier")renderTier();
+}
+function init(){
+  /* 静的な案内文を控えておく（HTML書き出し時に初期状態へ戻すため） */
+  var zone=document.getElementById("deckZone");
+  zone.dataset.fallback=zone.innerHTML;
+  renderCounts();
+  renderQuickChips();
+  document.querySelectorAll(".tab").forEach(function(el){
+    el.onclick=function(){switchView(el.getAttribute("data-view"));};});
+  document.getElementById("btnWant").onclick=function(){judgeAnimated("want");};
+  document.getElementById("btnSkip").onclick=function(){judgeAnimated("skip");};
+  document.getElementById("btnRead").onclick=function(){judgeAnimated("read");};
+  document.getElementById("btnUndo").onclick=function(){
+    var card=deck.history.pop();
+    if(!card){toast("戻せる仕分けがありません");return;}
+    var recs=myRecords();delete recs[card.id];saveStore();renderCounts();
+    deck.queue.unshift(card);renderDeck();
+    toast("「"+card.title+"」を戻しました");
+  };
+  document.getElementById("btnDetail").onclick=function(){
+    if(deck.queue[0])openDetail(deck.queue[0]);
+    else toast("表示中の作品がありません");
+  };
+  document.getElementById("clearFilter").onclick=function(){setDeckQuery(emptyQuery(),null);};
+  document.getElementById("profileBtn").onclick=openProfile;
+  document.getElementById("importFile").addEventListener("change",function(e){
+    if(e.target.files&&e.target.files[0])importRecords(e.target.files[0]);
+    e.target.value="";
+  });
+  /* 探す */
+  document.getElementById("tagPicker").innerHTML=tagPickerHtml("ts");
+  paintSearchPicker=bindTagPicker(document.getElementById("tagPicker"),"ts",searchQuery);
+  document.getElementById("searchForm").addEventListener("submit",function(e){
+    e.preventDefault();
+    var q=document.getElementById("searchInput").value.trim();
+    if(q)runTitleSearch(q);
+  });
+  document.getElementById("tagSearchBtn").onclick=function(){runTagSearch(true);};
+  document.getElementById("tagClearBtn").onclick=function(){
+    searchQuery=emptyQuery();
+    paintSearchPicker=bindTagPicker(document.getElementById("tagPicker"),"ts",searchQuery);
+    document.getElementById("tagResults").innerHTML="";
+  };
+  /* 記録・ティア */
+  document.getElementById("libTagSel").addEventListener("change",renderLibrary);
+  document.getElementById("libSortSel").addEventListener("change",renderLibrary);
+  document.getElementById("tierTagSel").addEventListener("change",renderTier);
+  document.getElementById("autoTierBtn").onclick=function(){
+    var data=tierRecords(),placed=0;
+    var byRating={5:"S",4:"A",3:"B",2:"C",1:"D"};
+    data.list.forEach(function(r){
+      if(r.rating){setRecord(r.card,{status:"read",tier:byRating[r.rating]});placed++;}
+    });
+    renderTier();
+    toast(placed?placed+" 作品を星評価から配置しました":"星評価のある作品がありません。記録タブでまとめて評価できます");
+  };
+  document.getElementById("posterBtn").onclick=openPoster;
+  /* キーボード（PCでも使えるように） */
+  document.addEventListener("keydown",function(e){
+    if(currentView!=="deck"||document.getElementById("overlay"))return;
+    if(e.key==="ArrowRight")judgeAnimated("want");
+    else if(e.key==="ArrowLeft")judgeAnimated("skip");
+    else if(e.key==="ArrowUp"){e.preventDefault();judgeAnimated("read");}
+  });
+  resetDeck();
+}
+init();
+</script>
+</body>
+</html>
