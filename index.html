@@ -63,6 +63,7 @@ button:disabled{opacity:.45;cursor:default}
   padding:6px 11px;font-weight:700;font-size:13px;min-height:34px}
 .chip.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .chip.filter-btn{border-color:var(--accent);background:var(--accent);color:var(--accent-ink)}
+.chip.high.on{background:var(--gold);color:#241a02;border-color:var(--gold)}
 .active-filter{display:none;align-items:center;gap:8px;background:var(--surface2);border:1.5px dashed var(--accent);
   border-radius:12px;padding:6px 10px;margin-bottom:8px;font-size:12px;font-weight:700}
 .active-filter.show{display:flex}
@@ -154,6 +155,7 @@ h2.sec{font-size:17px;margin:10px 0 8px;font-weight:900}
 .tchip{border:1.5px solid var(--line);background:var(--surface);border-radius:999px;padding:6px 11px;
   font-weight:700;font-size:13px;min-height:36px}
 .tchip.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.tchip.score.on{background:var(--gold);border-color:var(--gold);color:#241a02}
 select.sel{background:var(--surface);border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;
   font-weight:700;min-height:46px;max-width:100%}
 .rowflex{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
@@ -300,7 +302,7 @@ textarea.text{min-height:74px;resize:vertical}
     </form>
     <div id="searchResults"></div>
     <h2 class="sec">タグで探す</h2>
-    <p class="note" style="margin:-4px 0 4px">ジャンル・テーマ・読者層は複数選ぶと「全部当てはまる」作品だけ出ます。掲載誌・連載状況・年代とも組み合わせられます。</p>
+    <p class="note" style="margin:-4px 0 4px">ジャンル・テーマ・読者層は複数選ぶと「全部当てはまる」作品だけ出ます。掲載誌・連載状況・年代・高評価（海外8.0以上）とも組み合わせられます。</p>
     <div id="tagPicker"></div>
     <div class="rowflex" style="margin-top:6px">
       <button class="btn" id="tagSearchBtn" style="flex:1">このタグで探す</button>
@@ -442,6 +444,10 @@ var MAG_JA={"Shounen Jump":"週刊少年ジャンプ","Shounen Jump (Weekly)":"�
 var TIERS=["S","A","B","C","D"];
 var TIER_COLORS={S:"#e4572e",A:"#f08c1e",B:"#e8b90f",C:"#5da85f",D:"#3e63b8"};
 var STATUS_LABEL={want:"見たい",read:"見た",partial:"途中まで読んだ",skip:"見てない"};
+/* 疑似タグ「高評価」：実タグとして保存せず、海外評価(score)で絞るだけ */
+var HIGH_RATED_LABEL="高評価（海外8.0以上）";
+var HIGH_RATED_VALUE="__high_rated__";
+function isHighRated(card){return !!card&&card.score!=null&&Number(card.score)>=8;}
 
 /* ============ 保存（この端末の中だけ。アカウント不要） ============ */
 var STORE_KEY="manga-swipe-public-v1";
@@ -615,11 +621,13 @@ function tagParams(q,limit,page){
   if(q.magazineId)p.set("magazines",String(q.magazineId));
   if(q.status)p.set("status",q.status);
   if(q.decade){p.set("start_date",q.decade+"-01-01");p.set("end_date",(q.decade+9)+"-12-31");}
+  if(q.highRated)p.set("min_score","8");
   return p.toString();
 }
-function isFiltered(q){return q.genreIds.length>0||!!q.magazineId||!!q.status||!!q.decade;}
+function isFiltered(q){return q.genreIds.length>0||!!q.magazineId||!!q.status||!!q.decade||!!q.highRated;}
 function queryLabels(q){
   var labels=[];var all=DEMOGRAPHICS.concat(GENRES,THEMES);
+  if(q.highRated)labels.push(HIGH_RATED_LABEL);
   q.genreIds.forEach(function(id){
     for(var i=0;i<all.length;i++)if(all[i].id===id)labels.push(all[i].label);});
   if(q.magazineId)for(var i=0;i<MAGAZINES.length;i++)
@@ -628,8 +636,8 @@ function queryLabels(q){
   if(q.decade)labels.push(q.decade+"年代");
   return labels;
 }
-function emptyQuery(){return {genreIds:[],magazineId:null,status:null,decade:null};}
-function cloneQuery(q){return {genreIds:q.genreIds.slice(),magazineId:q.magazineId,status:q.status,decade:q.decade};}
+function emptyQuery(){return {genreIds:[],magazineId:null,status:null,decade:null,highRated:false};}
+function cloneQuery(q){return {genreIds:q.genreIds.slice(),magazineId:q.magazineId,status:q.status,decade:q.decade,highRated:!!q.highRated};}
 
 /* ============ 表紙探しデッキ ============ */
 var deck={queue:[],page:1,hasMore:true,loading:false,error:false,query:emptyQuery(),quickId:null,history:[]};
@@ -661,6 +669,7 @@ function loadDeck(){
       if(!data.data||!data.data.length)hasMore=false;
       (data.data||[]).forEach(function(m){
         var card=normalize(m);
+        if(deck.query.highRated&&!isHighRated(card))return;
         if(!recordOf(card.id)&&card.cover)collected.push(card);
       });
       page++;step();
@@ -776,6 +785,8 @@ function renderQuickChips(){
   var row=document.getElementById("quickChips");
   /* 「タグで絞る」は横スクロールしなくても押せるよう一番前に置く */
   var html='<button class="chip filter-btn" id="deckFilterBtn">⚙ タグで絞る</button>';
+  html+='<button class="chip high'+(deck.query.highRated?" on":"")+'" id="quickHigh" aria-pressed="'
+    +(deck.query.highRated?"true":"false")+'">'+esc(HIGH_RATED_LABEL)+"</button>";
   html+=QUICK.map(function(o){
     var on=(deck.quickId===o.id&&!isFiltered(deck.query))||(o.id!==null&&deck.quickId===o.id);
     if(o.id===null)on=!isFiltered(deck.query);
@@ -786,10 +797,12 @@ function renderQuickChips(){
     b.onclick=function(){
       var id=b.getAttribute("data-quick");
       if(id==="")setDeckQuery(emptyQuery(),null);
-      else{var q=emptyQuery();q.genreIds=[Number(id)];setDeckQuery(q,Number(id));}
+      else{var q=emptyQuery();q.genreIds=[Number(id)];q.highRated=!!deck.query.highRated;setDeckQuery(q,Number(id));}
     };
   });
   document.getElementById("deckFilterBtn").onclick=function(){openDeckFilter();};
+  document.getElementById("quickHigh").onclick=function(){
+    var q=cloneQuery(deck.query);q.highRated=!q.highRated;setDeckQuery(q,deck.quickId);};
 }
 
 /* ============ シート共通 ============ */
@@ -808,11 +821,12 @@ function tagPickerHtml(prefix){
   function group(title,items,kind){
     return '<div class="tag-group"><h4>'+title+'</h4><div class="tag-wrap">'
       +items.map(function(o){
-        return '<button type="button" class="tchip" data-'+prefix+'-kind="'+kind+'" data-val="'
+        return '<button type="button" class="tchip'+(kind==="score"?" score":"")+'" data-'+prefix+'-kind="'+kind+'" data-val="'
           +esc(o.id!==undefined?o.id:o.value)+'">'+esc(o.label)+"</button>";}).join("")
       +"</div></div>";
   }
-  return group("読者層",DEMOGRAPHICS,"genre")+group("ジャンル",GENRES,"genre")
+  return group("海外評価",[{label:HIGH_RATED_LABEL,value:"8"}],"score")
+    +group("読者層",DEMOGRAPHICS,"genre")+group("ジャンル",GENRES,"genre")
     +group("テーマ",THEMES,"genre")+group("掲載誌",MAGAZINES,"magazine")
     +group("連載状況",STATUS_OPTS,"status")
     +group("年代",DECADES.map(function(d){return {label:d+"年代",value:d};}),"decade");
@@ -821,7 +835,8 @@ function bindTagPicker(root,prefix,query,onChange){
   function paint(){
     root.querySelectorAll("[data-"+prefix+"-kind]").forEach(function(b){
       var kind=b.getAttribute("data-"+prefix+"-kind"),val=b.getAttribute("data-val");
-      var on=kind==="genre"?query.genreIds.indexOf(Number(val))>=0
+      var on=kind==="score"?!!query.highRated
+        :kind==="genre"?query.genreIds.indexOf(Number(val))>=0
         :kind==="magazine"?query.magazineId===Number(val)
         :kind==="status"?query.status===val
         :query.decade===Number(val);
@@ -831,7 +846,9 @@ function bindTagPicker(root,prefix,query,onChange){
   root.querySelectorAll("[data-"+prefix+"-kind]").forEach(function(b){
     b.onclick=function(){
       var kind=b.getAttribute("data-"+prefix+"-kind"),val=b.getAttribute("data-val");
-      if(kind==="genre"){
+      if(kind==="score"){
+        query.highRated=!query.highRated;
+      }else if(kind==="genre"){
         var id=Number(val),i=query.genreIds.indexOf(id);
         if(i>=0)query.genreIds.splice(i,1);
         else if(query.genreIds.length<8)query.genreIds.push(id);
@@ -852,7 +869,7 @@ function bindTagPicker(root,prefix,query,onChange){
 function openDeckFilter(){
   var q=cloneQuery(deck.query);
   var sheet=openSheet("<h3>表紙探しをタグで絞る</h3>"
-    +'<p class="note">「ジャンプ＋完結済み」「少女＋恋愛」みたいな棚だけスワイプできます。</p>'
+    +'<p class="note">「ジャンプ＋高評価（海外8.0以上）」「少女＋恋愛」みたいな棚だけスワイプできます。評価が付いていない作品は高評価の棚には出ません。</p>'
     +tagPickerHtml("df")
     +'<button class="btn" id="dfApply">この棚でスワイプする</button>'
     +'<button class="btn sub" id="dfClear">絞り込みを解除</button>');
@@ -1000,7 +1017,8 @@ function runTagSearch(reset){
   var labels=queryLabels(searchQuery);
   fetchJson("/manga?"+tagParams(searchQuery,24,tagPage)).then(function(data){
     tagHasMore=!!(data.pagination&&data.pagination.has_next_page);
-    var cards=(data.data||[]).map(normalize).filter(function(c){return c.cover;});
+    var cards=(data.data||[]).map(normalize).filter(function(c){
+      return c.cover&&(!searchQuery.highRated||isHighRated(c));});
     tagCards=tagCards.concat(cards);tagPage++;
     if(!tagCards.length){
       box.innerHTML='<div class="empty"><span class="big">🏷️</span>この組み合わせの作品は見つかりませんでした。</div>';return;
@@ -1034,11 +1052,12 @@ function tagOptionsFrom(records){
     if(!seen[l]){seen[l]=1;out.push(l);}});});
   return out.sort(function(a,b){return a.localeCompare(b,"ja");});
 }
-function fillTagSelect(sel,records,current,allLabel){
+function fillTagSelect(sel,records,current,allLabel,includeHigh){
   var opts=tagOptionsFrom(records);
   sel.innerHTML='<option value="">'+esc(allLabel)+"</option>"
+    +(includeHigh?'<option value="'+HIGH_RATED_VALUE+'"'+(current===HIGH_RATED_VALUE?" selected":"")+">"+esc(HIGH_RATED_LABEL)+"</option>":"")
     +opts.map(function(l){return '<option value="'+esc(l)+'"'+(l===current?" selected":"")+">"+esc(l)+"</option>";}).join("");
-  if(current&&opts.indexOf(current)<0)sel.value="";
+  if(current&&!(includeHigh&&current===HIGH_RATED_VALUE)&&opts.indexOf(current)<0)sel.value="";
   return sel.value;
 }
 function renderLibrary(){
@@ -1056,7 +1075,7 @@ function renderLibrary(){
 
   var records=allRecordList();
   var tagSel=document.getElementById("libTagSel");
-  var tag=fillTagSelect(tagSel,records,tagSel.value,"タグ：すべて");
+  var tag=fillTagSelect(tagSel,records,tagSel.value,"タグ：すべて",true);
   var sort=document.getElementById("libSortSel").value;
 
   /* まとめて評価バナー／モード */
@@ -1130,7 +1149,10 @@ function renderLibrary(){
     if(libTab==="unrated")return (r.status==="read"||r.status==="partial")&&!r.rating;
     if(libTab!=="all")return r.status===libTab;
     return true;
-  }).filter(function(r){return !tag||recordTags(r).indexOf(tag)>=0;});
+  }).filter(function(r){
+    if(!tag)return true;
+    if(tag===HIGH_RATED_VALUE)return isHighRated(r.card);
+    return recordTags(r).indexOf(tag)>=0;});
   if(sort==="rating")list.sort(function(a,b){return (b.rating||0)-(a.rating||0)||b.updatedAt-a.updatedAt;});
   else if(sort==="title")list.sort(function(a,b){return a.card.title.localeCompare(b.card.title,"ja");});
   else list.sort(function(a,b){return b.updatedAt-a.updatedAt;});
