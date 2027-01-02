@@ -64,6 +64,8 @@ button:disabled{opacity:.45;cursor:default}
 .chip.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .chip.filter-btn{border-color:var(--accent);background:var(--accent);color:var(--accent-ink)}
 .chip.high.on{background:var(--gold);color:#241a02;border-color:var(--gold)}
+.chip.rec{border-color:var(--partial);color:var(--partial)}
+.chip.rec.on{background:var(--partial);color:#fff;border-color:var(--partial)}
 .active-filter{display:none;align-items:center;gap:8px;background:var(--surface2);border:1.5px dashed var(--accent);
   border-radius:12px;padding:6px 10px;margin-bottom:8px;font-size:12px;font-weight:700}
 .active-filter.show{display:flex}
@@ -83,6 +85,9 @@ button:disabled{opacity:.45;cursor:default}
   font-family:"Hiragino Mincho ProN","YuMincho","Noto Serif JP",serif;text-shadow:0 2px 10px rgba(0,0,0,.6)}
 .card .meta{font-size:12px;opacity:.92;font-weight:600}
 .card .tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:7px}
+.rec-reason{background:rgba(242,183,5,.92);color:#241a02;font-size:12.5px;font-weight:900;
+  line-height:1.45;border-radius:10px;padding:6px 9px;margin-bottom:8px;overflow-wrap:anywhere}
+.rec-reason .shared{display:block;font-size:11px;font-weight:800;opacity:.82}
 .tag{font-size:10.5px;font-weight:800;padding:3px 7px;border-radius:999px;background:rgba(255,255,255,.18);
   border:1px solid rgba(255,255,255,.45);color:#fff;backdrop-filter:blur(3px)}
 .tag.k-status{background:var(--gold);color:#241a02;border-color:transparent}
@@ -146,6 +151,11 @@ h2.sec{font-size:17px;margin:10px 0 8px;font-weight:900}
   -webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .tile .s{font-size:11px;color:var(--dim);font-weight:700;margin-top:2px}
 .stars-line{color:var(--gold);font-size:12px;letter-spacing:1px;text-shadow:0 1px 0 rgba(0,0,0,.25)}
+.pick-tile .ph{outline:3px solid transparent;outline-offset:-3px}
+.pick-tile.on .ph{outline-color:var(--accent)}
+.pick-check{position:absolute;top:6px;right:6px;width:26px;height:26px;border-radius:50%;
+  background:var(--accent);color:#fff;font-weight:900;display:none;place-items:center;font-size:15px}
+.pick-tile.on .pick-check{display:grid}
 .empty{text-align:center;color:var(--dim);padding:44px 20px;line-height:1.7;font-weight:600}
 .empty .big{font-size:40px;display:block;margin-bottom:8px}
 /* tag picker */
@@ -484,6 +494,30 @@ function myRecords(){
   return store.records[store.activeId];
 }
 function recordOf(id){return myRecords()[id]||null;}
+/* おすすめの「好みの種」：最初に選んだ好きな作品。記録（見た等）にはせず、
+   プロフィールごとに端末へ保存し、ログイン時はmetaドキュメントで同期する */
+function tasteSeeds(){
+  if(!store.tasteSeeds||typeof store.tasteSeeds!=="object")store.tasteSeeds={};
+  if(!Array.isArray(store.tasteSeeds[store.activeId]))store.tasteSeeds[store.activeId]=[];
+  return store.tasteSeeds[store.activeId];
+}
+function tasteSeedsAt(){
+  if(!store.tasteSeedsAt||typeof store.tasteSeedsAt!=="object")store.tasteSeedsAt={};
+  return store.tasteSeedsAt[store.activeId]||0;
+}
+function slimCard(card){
+  return {id:card.id,title:card.title,titleEn:card.titleEn||"",cover:card.cover||"",
+    coverSmall:card.coverSmall||card.cover||"",authors:card.authors||[],year:card.year||null,
+    volumes:card.volumes||null,chapters:card.chapters||null,score:card.score||null,
+    members:card.members||0,url:card.url||"",tags:card.tags||[]};
+}
+function setTasteSeeds(cards){
+  if(!store.tasteSeeds||typeof store.tasteSeeds!=="object")store.tasteSeeds={};
+  if(!store.tasteSeedsAt||typeof store.tasteSeedsAt!=="object")store.tasteSeedsAt={};
+  store.tasteSeeds[store.activeId]=(cards||[]).slice(0,5).map(slimCard);
+  store.tasteSeedsAt[store.activeId]=Date.now();
+  metaDirty=true;saveStore();
+}
 function setRecord(card,patch){
   var recs=myRecords();var cur=recs[card.id]||{card:card,status:null,rating:null,tier:null,memo:"",customTags:[],updatedAt:0};
   cur.card=card;
@@ -639,45 +673,211 @@ function queryLabels(q){
 function emptyQuery(){return {genreIds:[],magazineId:null,status:null,decade:null,highRated:false};}
 function cloneQuery(q){return {genreIds:q.genreIds.slice(),magazineId:q.magazineId,status:q.status,decade:q.decade,highRated:!!q.highRated};}
 
+/* ============ おすすめ（これが好きならこれも？） ============ */
+/* 端末の中で特徴の重なりだけで計算する（AIも追加の通信も使わない）。
+   好みのもと：星4以上（星が高いほど強く）、見たい・途中まで（弱め）、
+   最初に選んだ好きな作品（強め）。見てない・星2.5以下はマイナス。
+   特徴：作者＞テーマ＞ジャンル＞読者層＞掲載誌＞年代の順に重く見る */
+var FEATURE_KIND_W={author:2.4,theme:1.4,genre:1.2,demographic:0.7,magazine:0.5,decade:0.25};
+function cardFeatures(card){
+  var out=[],seen={};
+  function push(kind,label){
+    if(!label||!FEATURE_KIND_W[kind])return;
+    var key=kind+":"+label;
+    if(seen[key])return;seen[key]=1;
+    out.push({key:key,kind:kind,label:label});
+  }
+  ((card&&card.tags)||[]).forEach(function(t){push(t.kind,t.label);});
+  ((card&&card.authors)||[]).forEach(function(a){push("author",a);});
+  return out;
+}
+function recordTasteWeight(rec){
+  var w=rec.status==="want"?1.2:rec.status==="partial"?1.0
+       :rec.status==="read"?0.5:rec.status==="skip"?-1.2:0;
+  if(rec.rating>=4)w=Math.max(w,2+(rec.rating-4)*2);       /* 星4=2、星5=4 */
+  else if(rec.rating&&rec.rating<=2.5)w=Math.min(w,-(3-rec.rating));
+  else if(rec.rating>=3.5)w=Math.max(w,0.75);
+  var tierW={S:2.5,A:1.5,B:0.5,C:-0.5,D:-1.5}[rec.tier];
+  if(tierW!==undefined)w=tierW>0?Math.max(w,tierW):Math.min(w,tierW);
+  return w;
+}
+function buildTasteProfile(){
+  var weights={},liked=[],positiveCount=0,negativeCount=0;
+  function addSource(card,w){
+    if(!card||!w)return;
+    var feats=cardFeatures(card);
+    if(!feats.length)return; /* 古い記録でタグ・作者が無くても落ちない */
+    var norm=Math.sqrt(feats.length);
+    feats.forEach(function(f){
+      var cur=weights[f.key]||(weights[f.key]={label:f.label,kind:f.kind,score:0});
+      cur.score+=w*FEATURE_KIND_W[f.kind]/norm*(w<0?0.7:1);
+    });
+    if(w>0){positiveCount++;liked.push({card:card,weight:w,features:feats});}
+    else negativeCount++;
+  }
+  tasteSeeds().forEach(function(card){
+    if(!recordOf(card.id))addSource(card,3); /* 記録になったら記録側の評価に任せる */
+  });
+  var recs=myRecords();
+  for(var id in recs)if(recs[id]&&recs[id].card)
+    addSource(recs[id].card,recordTasteWeight(recs[id]));
+  /* 記録が多い人ほど特徴の点が膨らむので、人数（作品数）でならす */
+  var scale=1/Math.sqrt(Math.max(1,positiveCount));
+  for(var k in weights)weights[k].score*=scale;
+  return {weights:weights,liked:liked,positiveCount:positiveCount,negativeCount:negativeCount};
+}
+function recScore(card,profile){
+  if(!profile)return 0;
+  var feats=cardFeatures(card),sum=0;
+  feats.forEach(function(f){
+    var w=profile.weights[f.key];
+    if(w)sum+=w.score*FEATURE_KIND_W[f.kind];
+  });
+  if(feats.length)sum/=Math.sqrt(feats.length);
+  if(card.score)sum+=(Number(card.score)-7)*0.35;      /* 海外評価の底上げ */
+  sum+=Math.log10((card.members||0)+1)*0.02;           /* 人気は最後のひと押し */
+  return sum;
+}
+function recReason(card,profile){
+  if(!profile||!profile.liked.length)return "";
+  var candFeats=cardFeatures(card),candKeys={};
+  candFeats.forEach(function(f){candKeys[f.key]=f;});
+  var best=null,bestOverlap=0,bestShared=[];
+  profile.liked.forEach(function(src){
+    if(src.card.id===card.id)return;
+    var shared=[],overlap=0;
+    src.features.forEach(function(f){
+      if(candKeys[f.key]){shared.push(f);overlap+=FEATURE_KIND_W[f.kind];}
+    });
+    if(!shared.length)return;
+    overlap*=Math.min(src.weight,3)/Math.sqrt(src.features.length*Math.max(1,candFeats.length));
+    if(overlap>bestOverlap){bestOverlap=overlap;best=src;bestShared=shared;}
+  });
+  if(!best){
+    return card.score&&Number(card.score)>=8
+      ?"💡 海外評価★"+Number(card.score).toFixed(2)+"の人気作です"
+      :"💡 人気の作品から選んでいます";
+  }
+  var order={author:0,theme:1,genre:2,demographic:3,magazine:4,decade:5};
+  var labels=bestShared.slice().sort(function(a,b){return order[a.kind]-order[b.kind];})
+    .slice(0,3).map(function(f){
+      return f.kind==="author"?"同じ作者（"+f.label+"）":f.label;});
+  return "💡『"+esc(best.card.title)+"』が好きならこれも？"
+    +'<span class="shared">'+esc(labels.join("・"))+" が共通</span>";
+}
+function rankCards(cards){
+  var profile=deck.profile;
+  return cards.slice().sort(function(a,b){
+    var d=recScore(b,profile)-recScore(a,profile);
+    if(d)return d;
+    return (b.members||0)-(a.members||0);
+  });
+}
+function rankQueuePreservingTop(){
+  if(deck.queue.length<3)return;
+  var top=deck.queue[0];
+  deck.queue=[top].concat(rankCards(deck.queue.slice(1)));
+}
+
 /* ============ 表紙探しデッキ ============ */
-var deck={queue:[],page:1,hasMore:true,loading:false,error:false,query:emptyQuery(),quickId:null,history:[]};
-function deckSignature(){return JSON.stringify(deck.query)+"|"+store.activeId;}
+/* 仕分け済みが何千件あっても奥まで掘る：
+   未仕分けがDECK_TARGET件たまるか、結果が本当に尽きるまで
+   ページを進め続ける（1回の読み込みでは最大DECK_MAX_PAGESページ＝約10000作品ぶん）。
+   最初の未仕分けが見つかったらすぐ見せて、補充は裏で続ける。
+   上限に達してもまだ続きがあるときは「全部仕分けました」とは出さず、
+   続きを探せる状態にする。残りがDECK_REFILL_AT件以下になったら先回りで補充する。 */
+var DECK_TARGET=50,DECK_REFILL_AT=20,DECK_MAX_PAGES=400,DECK_PAGE_DELAY=350;
+/* おすすめ時は候補を多め（100件）に集めてから好み順に並べる */
+var REC_POOL=100,REC_FLUSH_AT=50,REC_EARLY_AT=25,REC_EARLY_PAGES=12;
+var deck={queue:[],buffer:[],page:1,hasMore:true,loading:false,error:false,query:emptyQuery(),quickId:null,
+  history:[],gen:0,capped:false,scanned:0,retryAt:0,dragging:false,flying:false,
+  recommend:false,profile:null,needsTaste:false};
+function deckSignature(){
+  return JSON.stringify(deck.query)+"|"+store.activeId+"|"+(deck.recommend?"rec":"normal");
+}
 var deckSig="";
 function resetDeck(){
-  deck.queue=[];deck.page=1;deck.hasMore=true;deck.error=false;deck.history=[];
-  deckSig=deckSignature();renderDeck();loadDeck();
+  deck.gen++; /* 進行中の古い読み込みを無効化する */
+  deck.queue=[];deck.buffer=[];deck.page=1;deck.hasMore=true;deck.loading=false;deck.error=false;
+  deck.capped=false;deck.scanned=0;deck.retryAt=0;deck.dragging=false;deck.flying=false;
+  deck.history=[];
+  deck.profile=deck.recommend?buildTasteProfile():null;
+  deck.needsTaste=!!(deck.recommend&&(!deck.profile||!deck.profile.positiveCount));
+  deckSig=deckSignature();renderDeck();
+  if(!deck.needsTaste)loadDeck();
 }
-function loadDeck(){
-  if(deck.loading||!deck.hasMore)return;
-  deck.loading=true;deck.error=false;renderDeck();
-  var sig=deckSignature();
-  var collected=[];var page=deck.page;var hasMore=true;var hops=0;
+function flushRecBuffer(){
+  if(!deck.buffer.length)return;
+  var ranked=rankCards(deck.buffer);
+  deck.buffer=[];
+  if(!deck.queue.length){deck.queue=ranked;return;}
+  deck.queue=deck.queue.concat(ranked);
+  rankQueuePreservingTop(); /* 表示中の1枚は変えず、残りを好み順に */
+}
+function loadDeck(manual){
+  if(deck.loading||!deck.hasMore||deck.needsTaste)return;
+  var goal=deck.recommend?REC_POOL:DECK_TARGET;
+  if(deck.queue.length+deck.buffer.length>=goal)return;
+  if(deck.error&&!manual&&Date.now()<deck.retryAt)return;
+  var gen=deck.gen;
+  deck.loading=true;deck.error=false;deck.capped=false;
+  if(!deck.queue.length)renderDeck();
+  var page=deck.page;var hasMore=true;var hops=0;
+  var known={};
+  deck.queue.concat(deck.buffer).forEach(function(c){known[c.id]=1;});
+  var seedIds={};
+  if(deck.recommend)tasteSeeds().forEach(function(c){seedIds[c.id]=1;});
+  function stale(){return gen!==deck.gen;}
+  function finish(){
+    if(stale())return;
+    flushRecBuffer();
+    deck.page=page;deck.hasMore=hasMore;deck.loading=false;
+    deck.capped=hasMore&&hops>=DECK_MAX_PAGES&&deck.queue.length<goal;
+    if(!deck.dragging&&!deck.flying)renderDeck();
+  }
   function step(){
-    if(sig!==deckSignature()){deck.loading=false;return;}
-    if(collected.length>=20||!hasMore||hops>=6){
-      deck.page=page;deck.hasMore=hasMore;
-      var known={};deck.queue.forEach(function(c){known[c.id]=1;});
-      collected.forEach(function(c){if(!known[c.id])deck.queue.push(c);});
-      deck.loading=false;renderDeck();return;
-    }
+    if(stale())return;
+    if(deck.queue.length+deck.buffer.length>=goal||!hasMore||hops>=DECK_MAX_PAGES){finish();return;}
     hops++;
+    var thisPage=page;
     var path=isFiltered(deck.query)
-      ?"/manga?"+tagParams(deck.query,25,page)
-      :"/top/manga?filter=bypopularity&type=manga&sfw=true&limit=25&page="+page;
+      ?"/manga?"+tagParams(deck.query,25,thisPage)
+      :"/top/manga?filter=bypopularity&type=manga&sfw=true&limit=25&page="+thisPage;
     fetchJson(path).then(function(data){
-      hasMore=!!(data.pagination&&data.pagination.has_next_page);
-      if(!data.data||!data.data.length)hasMore=false;
-      (data.data||[]).forEach(function(m){
+      if(stale())return;
+      var items=data.data||[];var pg=data.pagination||null;
+      if(!items.length)hasMore=false;
+      else if(pg&&typeof pg.has_next_page!=="undefined"){
+        hasMore=!!pg.has_next_page;
+        if(hasMore&&pg.last_visible_page&&thisPage>=pg.last_visible_page)hasMore=false;
+      }else hasMore=items.length>=25; /* ページ情報が無いときは満杯かどうかで判断 */
+      deck.scanned+=items.length;
+      var beforeLen=deck.queue.length;
+      items.forEach(function(m){
         var card=normalize(m);
+        if(known[card.id]||seedIds[card.id])return;
         if(deck.query.highRated&&!isHighRated(card))return;
-        if(!recordOf(card.id)&&card.cover)collected.push(card);
+        if(recordOf(card.id)||!card.cover)return; /* 仕分け済みは二度と出さない */
+        known[card.id]=1;
+        if(deck.recommend)deck.buffer.push(card);else deck.queue.push(card);
       });
-      page++;step();
+      page=thisPage+1;deck.page=page;
+      /* おすすめ時は候補がたまってから好み順に並べて出す。
+         奥まで掘っているときは、ためすぎず早めに一度出す */
+      if(deck.recommend&&(deck.buffer.length>=REC_FLUSH_AT
+         ||(deck.buffer.length>=REC_EARLY_AT&&hops>=REC_EARLY_PAGES)))flushRecBuffer();
+      /* 最初の未仕分けが見つかったらすぐ見せて、補充は裏で続ける。
+         空の間は確認済み件数を更新して、止まって見えないようにする */
+      if(!deck.dragging&&!deck.flying&&
+         (!deck.queue.length||(beforeLen<2&&deck.queue.length!==beforeLen)))renderDeck();
+      if(deck.queue.length+deck.buffer.length>=goal||!hasMore||hops>=DECK_MAX_PAGES){finish();return;}
+      setTimeout(step,DECK_PAGE_DELAY); /* 連続取得は少し間隔をあける（429はfetchJson側で待って再試行） */
     }).catch(function(){
-      deck.loading=false;
-      if(collected.length){deck.page=page;deck.queue=deck.queue.concat(collected);}
-      else deck.error=true;
-      renderDeck();
+      if(stale())return;
+      flushRecBuffer(); /* 集まった候補だけでも出す */
+      deck.page=thisPage; /* 失敗したページから再開できるようにする */
+      deck.loading=false;deck.error=true;deck.retryAt=Date.now()+8000;
+      if(!deck.dragging&&!deck.flying)renderDeck();
     });
   }
   step();
@@ -686,7 +886,9 @@ function cardHtml(card,behind){
   return '<article class="card'+(behind?" behind":"")+'" '+(behind?"":'id="topCard"')+'>'
     +'<img class="cover" src="'+esc(card.cover)+'" alt="'+esc(card.title)+'の表紙" draggable="false" onerror="this.style.display=\'none\'">'
     +(behind?"":'<div class="stamp want">見たい</div><div class="stamp skip">見てない</div><div class="stamp read">見た</div><div class="stamp partial">途中まで読んだ</div>')
-    +'<div class="shade"><h2>'+esc(card.title)+'</h2>'
+    +'<div class="shade">'
+    +(!behind&&deck.recommend?'<div class="rec-reason">'+recReason(card,deck.profile)+"</div>":"")
+    +'<h2>'+esc(card.title)+'</h2>'
     +'<div class="meta">'+esc(metaLine(card))+'</div>'
     +'<div class="tags">'+tagsHtml(card,7)+'</div></div></article>';
 }
@@ -694,19 +896,50 @@ function renderDeck(){
   var zone=document.getElementById("deckZone");
   var labels=queryLabels(deck.query);
   var af=document.getElementById("activeFilter");
-  if(labels.length){af.classList.add("show");
-    document.getElementById("activeFilterText").textContent="絞り込み中："+labels.join(" ＋ ");}
+  if(deck.recommend||labels.length){af.classList.add("show");
+    document.getElementById("activeFilterText").textContent=deck.recommend
+      ?"💡 おすすめ順"+(labels.length?"（"+labels.join(" ＋ ")+"）":"")
+      :"絞り込み中："+labels.join(" ＋ ");
+    document.getElementById("clearFilter").textContent=
+      labels.length?"絞り込み解除 ✕":"おすすめ解除 ✕";}
   else af.classList.remove("show");
   if(!deck.queue.length){
-    if(deck.loading){
+    if(deck.needsTaste){
+      zone.innerHTML='<div class="deck-msg"><div><span style="font-size:40px">💡</span>'
+        +'<h3>好みを教えてください</h3><p>好きな作品を3つ選ぶと、特徴が近い作品から'
+        +'おすすめ順に出てきます。先にいくつか仕分けしても大丈夫です。</p>'
+        +'<button class="btn" id="deckPickTaste">好きな作品を3つ選ぶ</button>'
+        +'<div style="margin-top:10px"><button class="ghost" id="deckRecOff">おすすめを解除</button></div>'
+        +"</div></div>";
+      document.getElementById("deckPickTaste").onclick=function(){openTastePicker();};
+      document.getElementById("deckRecOff").onclick=function(){toggleRecommend();};
+    }else if(deck.loading||(deck.hasMore&&!deck.error&&!deck.capped)){
+      /* まだ奥があるのに空＝読み込み中。「全部仕分けました」とは絶対に出さない */
+      var deep=deck.scanned>25;
+      var head=deck.recommend
+        ?(deep?"奥の作品からおすすめを探してます…":"おすすめを探してます…")
+        :(deep?"奥の作品を探してます…":"表紙を集めています…");
+      var sub=deck.recommend
+        ?"好きな作品の特徴に近い順に並べています"
+          +(deep?"（"+deck.scanned+"作品ぶん確認済み）":"")
+        :(deep?"仕分け済みの作品を飛ばしています（"+deck.scanned+"作品ぶん確認済み）"
+              :"人気の作品から順に出てきます");
       zone.innerHTML='<div class="deck-msg"><div><div class="spinner"></div>'
-        +'<h3>表紙を集めています…</h3><p>人気の作品から順に出てきます</p></div></div>';
+        +'<h3>'+head+'</h3><p>'+sub+'</p></div></div>';
+      if(!deck.loading)loadDeck();
     }else if(deck.error){
       zone.innerHTML='<div class="deck-msg"><div><span style="font-size:40px">📡</span>'
         +'<h3>漫画データを取得できませんでした</h3><p>電波のいいところで、少し待ってからもう一度どうぞ。</p>'
         +'<button class="btn" id="deckRetry">再試行</button></div></div>';
-      document.getElementById("deckRetry").onclick=function(){deck.hasMore=true;loadDeck();};
+      document.getElementById("deckRetry").onclick=function(){deck.hasMore=true;loadDeck(true);};
+    }else if(deck.capped){
+      zone.innerHTML='<div class="deck-msg"><div><span style="font-size:40px">🔭</span>'
+        +'<h3>まだ奥に作品があります</h3><p>仕分け済みを飛ばして'+deck.scanned
+        +'作品ぶん確認しました。続きも探せます。</p>'
+        +'<button class="btn" id="deckDeeper">もっと奥を探す</button></div></div>';
+      document.getElementById("deckDeeper").onclick=function(){loadDeck(true);};
     }else{
+      /* ここに来るのは結果が本当に尽きたときだけ */
       zone.innerHTML='<div class="deck-msg"><div><span style="font-size:40px">🎉</span>'
         +'<h3>この棚は全部仕分けました</h3><p>絞り込みを変えるか、記録やティア表を見てみてください。</p>'
         +'<button class="btn" id="deckClear">絞り込みを解除</button></div></div>';
@@ -719,25 +952,33 @@ function renderDeck(){
   html+=cardHtml(deck.queue[0],false);
   zone.innerHTML=html;
   bindSwipe(document.getElementById("topCard"));
-  if(deck.queue.length<=6)loadDeck();
+  if(deck.queue.length<=DECK_REFILL_AT)loadDeck(); /* 尽きる前に奥から補充 */
 }
-function judge(status){
+function judge(status,cardId){
+  deck.flying=false;
   var card=deck.queue[0];if(!card)return;
+  if(cardId&&card.id!==cardId)return; /* アニメ中に絞り込みが変わっていたら何もしない */
   deck.history.push(card);
   deck.queue.shift();
   /* スワイプ中は仕分けだけ。星評価などの詳しい入力は後回し（記録タブでまとめて評価） */
   setRecord(card,{status:status});
+  if(deck.recommend){
+    /* 仕分けるたびに好みを更新して、残りを並べ替える */
+    deck.profile=buildTasteProfile();
+    deck.queue=rankCards(deck.queue);
+  }
   renderDeck();
 }
 function judgeAnimated(status){
   var el=document.getElementById("topCard");
-  if(!el||!deck.queue.length)return;
+  if(!el||!deck.queue.length||deck.flying)return;
+  var cardId=deck.queue[0].id;deck.flying=true;
   var x=status==="want"?window.innerWidth:status==="skip"?-window.innerWidth:0;
   var y=status==="read"?-window.innerHeight*0.8:status==="partial"?window.innerHeight*0.8:60;
   el.style.transition="transform .28s ease-in,opacity .28s";
   el.style.transform="translate("+x+"px,"+y+"px) rotate("+(x?x/18:0)+"deg)";
   el.style.opacity="0";
-  setTimeout(function(){judge(status);},240);
+  setTimeout(function(){judge(status,cardId);},240);
 }
 function bindSwipe(el){
   if(!el)return;
@@ -745,7 +986,7 @@ function bindSwipe(el){
   var stamps={want:el.querySelector(".stamp.want"),skip:el.querySelector(".stamp.skip"),
               read:el.querySelector(".stamp.read"),partial:el.querySelector(".stamp.partial")};
   el.addEventListener("pointerdown",function(e){
-    dragging=true;sx=e.clientX;sy=e.clientY;dx=0;dy=0;
+    dragging=true;deck.dragging=true;sx=e.clientX;sy=e.clientY;dx=0;dy=0;
     el.setPointerCapture(e.pointerId);el.style.transition="none";
   });
   el.addEventListener("pointermove",function(e){
@@ -758,7 +999,7 @@ function bindSwipe(el){
     stamps.partial.style.opacity=(dy>24&&Math.abs(dy)>Math.abs(dx))?Math.min(1,(dy-24)/70):0;
   });
   function end(){
-    if(!dragging)return;dragging=false;
+    if(!dragging)return;dragging=false;deck.dragging=false;
     var T=88;
     if(dy<-T&&Math.abs(dy)>Math.abs(dx))return fly(0,-window.innerHeight*0.85,"read");
     if(dy>T&&Math.abs(dy)>Math.abs(dx))return fly(0,window.innerHeight*0.85,"partial");
@@ -769,10 +1010,11 @@ function bindSwipe(el){
     stamps.want.style.opacity=stamps.skip.style.opacity=stamps.read.style.opacity=stamps.partial.style.opacity=0;
   }
   function fly(x,y,status){
+    var cardId=deck.queue[0]&&deck.queue[0].id;deck.flying=true;
     el.style.transition="transform .26s ease-in,opacity .26s";
     el.style.transform="translate("+x+"px,"+y+"px) rotate("+(x?x/18:0)+"deg)";
     el.style.opacity="0";
-    setTimeout(function(){judge(status);},220);
+    setTimeout(function(){judge(status,cardId);},220);
   }
   el.addEventListener("pointerup",end);
   el.addEventListener("pointercancel",end);
@@ -781,10 +1023,25 @@ function setDeckQuery(q,quickId){
   deck.query=cloneQuery(q);deck.quickId=quickId;
   renderQuickChips();resetDeck();
 }
+function toggleRecommend(){
+  if(deck.recommend){
+    deck.recommend=false;renderQuickChips();resetDeck();return;
+  }
+  var profile=buildTasteProfile();
+  if(profile.positiveCount<3){openTastePicker();return;}
+  deck.recommend=true;renderQuickChips();resetDeck();
+  toast("💡 好きな作品の特徴に近い順に出します");
+}
+function clearDeckFilter(){
+  if(isFiltered(deck.query))setDeckQuery(emptyQuery(),null);
+  else if(deck.recommend)toggleRecommend();
+}
 function renderQuickChips(){
   var row=document.getElementById("quickChips");
   /* 「タグで絞る」は横スクロールしなくても押せるよう一番前に置く */
   var html='<button class="chip filter-btn" id="deckFilterBtn">⚙ タグで絞る</button>';
+  html+='<button class="chip rec'+(deck.recommend?" on":"")+'" id="quickRec" aria-pressed="'
+    +(deck.recommend?"true":"false")+'">💡 おすすめ</button>';
   html+='<button class="chip high'+(deck.query.highRated?" on":"")+'" id="quickHigh" aria-pressed="'
     +(deck.query.highRated?"true":"false")+'">'+esc(HIGH_RATED_LABEL)+"</button>";
   html+=QUICK.map(function(o){
@@ -801,6 +1058,7 @@ function renderQuickChips(){
     };
   });
   document.getElementById("deckFilterBtn").onclick=function(){openDeckFilter();};
+  document.getElementById("quickRec").onclick=function(){toggleRecommend();};
   document.getElementById("quickHigh").onclick=function(){
     var q=cloneQuery(deck.query);q.highRated=!q.highRated;setDeckQuery(q,deck.quickId);};
 }
@@ -876,6 +1134,85 @@ function openDeckFilter(){
   bindTagPicker(sheet,"df",q);
   sheet.querySelector("#dfApply").onclick=function(){closeSheet();setDeckQuery(q,null);};
   sheet.querySelector("#dfClear").onclick=function(){closeSheet();setDeckQuery(emptyQuery(),null);};
+}
+
+/* 好きな作品を選ぶ（おすすめの好みの種。記録にはしない） */
+function openTastePicker(){
+  var profile=buildTasteProfile();
+  var selected={};
+  tasteSeeds().forEach(function(c){if(!recordOf(c.id))selected[c.id]=c;});
+  var sheet=openSheet("<h3>好きな作品を3つ選んで</h3>"
+    +'<p class="note">選んだ作品のジャンル・テーマ・作者などの特徴から、'
+    +"「これが好きならこれも？」という順で表紙を出します。"
+    +"選んだ作品が記録（見た等）になることはありません。最大5つまで選べます。</p>"
+    +'<div id="pickGrid"><div class="empty"><div class="spinner"></div>有名な作品を集めています…</div></div>'
+    +'<button class="btn" id="pickDone" disabled>あと3つ選んでください</button>'
+    +(profile.positiveCount>0&&!deck.recommend
+      ?'<button class="btn sub" id="pickSkip">今の記録だけでおすすめを見る</button>':"")
+    +'<button class="btn sub" id="pickClose">閉じる</button>');
+  function paintDone(){
+    var n=Object.keys(selected).length;
+    var btn=sheet.querySelector("#pickDone");
+    btn.disabled=n<3;
+    btn.textContent=n<3?"あと"+(3-n)+"つ選んでください"
+      :"この"+n+"つでおすすめを見る";
+  }
+  function renderGrid(cards){
+    var grid=sheet.querySelector("#pickGrid");
+    grid.innerHTML='<div class="grid">'+cards.map(function(c){
+      return '<button class="tile pick-tile'+(selected[c.id]?" on":"")+'" data-pick="'+c.id+'">'
+        +'<span class="ph" style="display:block"><img src="'+esc(c.coverSmall||c.cover)
+        +'" alt="'+esc(c.title)+'の表紙" loading="lazy"><span class="pick-check">✓</span></span>'
+        +'<span class="t">'+esc(c.title)+"</span>"
+        +'<span class="s" style="display:block">'+esc(metaLine(c))+"</span></button>";
+    }).join("")+"</div>";
+    grid.querySelectorAll("[data-pick]").forEach(function(b){
+      b.onclick=function(){
+        var id=Number(b.getAttribute("data-pick"));
+        if(selected[id]){delete selected[id];b.classList.remove("on");}
+        else{
+          if(Object.keys(selected).length>=5){toast("選べるのは5つまでです");return;}
+          for(var i=0;i<cards.length;i++)if(cards[i].id===id)selected[id]=cards[i];
+          b.classList.add("on");
+        }
+        paintDone();
+      };
+    });
+    paintDone();
+  }
+  paintDone();
+  /* 人気で海外評価8.0以上の有名どころから出す */
+  var q=emptyQuery();q.highRated=true;
+  fetchJson("/manga?"+tagParams(q,25,1)).then(function(data){
+    if(sheet.isConnected===false)return;
+    var seen={},cards=[];
+    Object.keys(selected).forEach(function(id){seen[id]=1;cards.push(selected[id]);});
+    (data.data||[]).map(normalize).forEach(function(c){
+      if(cards.length>=21||seen[c.id]||recordOf(c.id)||!c.cover)return;
+      seen[c.id]=1;cards.push(c);
+    });
+    if(!cards.length)throw new Error("empty");
+    renderGrid(cards);
+  }).catch(function(){
+    if(sheet.isConnected===false)return;
+    var grid=sheet.querySelector("#pickGrid");
+    grid.innerHTML='<div class="empty"><span class="big">📡</span>'
+      +"作品を集められませんでした。少し待ってからもう一度どうぞ。"
+      +'<div style="margin-top:12px"><button class="btn sub" id="pickRetry">再試行</button></div></div>';
+    grid.querySelector("#pickRetry").onclick=function(){openTastePicker();};
+  });
+  sheet.querySelector("#pickDone").onclick=function(){
+    var cards=Object.keys(selected).map(function(id){return selected[id];});
+    if(cards.length<3)return;
+    setTasteSeeds(cards);
+    closeSheet();
+    deck.recommend=true;renderQuickChips();resetDeck();
+    toast("💡 選んだ作品の特徴に近い順に出します");
+  };
+  var skip=sheet.querySelector("#pickSkip");
+  if(skip)skip.onclick=function(){
+    closeSheet();deck.recommend=true;renderQuickChips();resetDeck();};
+  sheet.querySelector("#pickClose").onclick=closeSheet;
 }
 
 /* ============ 作品タイル・詳細シート ============ */
@@ -1353,6 +1690,8 @@ function openProfile(){
     +'<div class="field-label">表示名（ティア表ポスターにも出ます）</div>'
     +'<div class="rowflex"><input class="text" id="pfName" maxlength="30" value="'+esc(p.name)+'" style="flex:1;min-width:140px">'
     +'<button class="btn" id="pfRename" style="margin:0">変更</button></div>'
+    +'<button class="btn sub" id="pfTaste">💡 おすすめ用に好きな作品を選ぶ'
+    +(tasteSeeds().length?"（現在"+tasteSeeds().length+"作品）":"")+"</button>"
     +'<button class="btn sub" id="pfAdd">＋ プロフィールを追加</button>'
     +(store.profiles.length>1?'<button class="btn sub danger" id="pfDelete">このプロフィールを削除</button>':"")
     +'<div class="field-label">引き継ぎ・バックアップ</div>'
@@ -1377,6 +1716,7 @@ function openProfile(){
     if(!name){toast("名前を入れてください");return;}
     p.name=name;metaDirty=true;saveStore();renderCounts();openProfile();toast("表示名を変更しました");
   };
+  sheet.querySelector("#pfTaste").onclick=function(){openTastePicker();};
   sheet.querySelector("#pfAdd").onclick=function(){
     var id="p"+Date.now().toString(36);
     store.profiles.push({id:id,name:"プロフィール"+(store.profiles.length+1)});
@@ -1393,12 +1733,14 @@ function openProfile(){
     }
     store.profiles=store.profiles.filter(function(pr){return pr.id!==p.id;});
     delete store.records[p.id];
+    if(store.tasteSeeds)delete store.tasteSeeds[p.id];
+    if(store.tasteSeedsAt)delete store.tasteSeedsAt[p.id];
     store.activeId=store.profiles[0].id;saveStore();renderCounts();
     resetDeck();refreshCurrentView();openProfile();toast("削除しました");
   };
   sheet.querySelector("#pfExport").onclick=function(){
     var data={app:"manga-swipe",version:1,exportedAt:new Date().toISOString(),
-      profile:{name:p.name},records:myRecords()};
+      profile:{name:p.name},records:myRecords(),tasteSeeds:tasteSeeds()};
     downloadBlob(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}),
       "manga-swipe-"+p.name+".json");
     toast("記録ファイルを保存しました");
@@ -1451,6 +1793,8 @@ function importRecords(file){
       if(data.profile&&data.profile.name&&activeProfile().name==="ゲスト"){
         activeProfile().name=String(data.profile.name).slice(0,30);
       }
+      if(Array.isArray(data.tasteSeeds)&&data.tasteSeeds.length)
+        setTasteSeeds(data.tasteSeeds.filter(function(c){return c&&c.id&&c.title;}));
       saveStore();renderCounts();resetDeck();refreshCurrentView();closeSheet();
       toast(added+" 件の記録を読み込みました");
     }catch(e){toast("読み込めませんでした。書き出したJSONファイルを選んでください");}
@@ -1473,6 +1817,12 @@ function switchView(view){
 }
 function refreshCurrentView(){
   deck.queue=deck.queue.filter(function(c){return !recordOf(c.id);});
+  deck.buffer=deck.buffer.filter(function(c){return !recordOf(c.id);});
+  if(deck.recommend){
+    deck.profile=buildTasteProfile();
+    deck.needsTaste=!deck.profile.positiveCount;
+    rankQueuePreservingTop();
+  }
   if(currentView==="deck")renderDeck();
   if(currentView==="library")renderLibrary();
   if(currentView==="tier")renderTier();
@@ -1496,6 +1846,7 @@ function init(){
     var card=deck.history.pop();
     if(!card){toast("戻せる仕分けがありません");return;}
     deleteRecordLocal(card.id);saveStore();renderCounts();
+    if(deck.recommend)deck.profile=buildTasteProfile();
     deck.queue.unshift(card);renderDeck();
     toast("「"+card.title+"」を戻しました");
   };
@@ -1503,7 +1854,7 @@ function init(){
     if(deck.queue[0])openDetail(deck.queue[0]);
     else toast("表示中の作品がありません");
   };
-  document.getElementById("clearFilter").onclick=function(){setDeckQuery(emptyQuery(),null);};
+  document.getElementById("clearFilter").onclick=function(){clearDeckFilter();};
   document.getElementById("profileBtn").onclick=openProfile;
   document.getElementById("importFile").addEventListener("change",function(e){
     if(e.target.files&&e.target.files[0])importRecords(e.target.files[0]);
@@ -1606,8 +1957,20 @@ function mergeCloud(){
   setSyncUI("warn","同期中… ウェブ上の記録と合わせています","ログアウト");
   var uid=cloudUser.uid;
   var col=firebase.firestore().collection("users").doc(uid).collection("records");
-  col.get().then(function(snap){
+  var metaRef=firebase.firestore().collection("users").doc(uid).collection("meta").doc("profile");
+  Promise.all([col.get(),metaRef.get().catch(function(){return null;})]).then(function(results){
+    var snap=results[0],metaSnap=results[1];
     if(!cloudUser||cloudUser.uid!==uid)return;
+    /* おすすめの好みの種は、新しい方を採用する */
+    if(metaSnap&&metaSnap.exists){
+      var meta=metaSnap.data()||{};
+      if(Array.isArray(meta.tasteSeeds)&&(meta.tasteSeedsUpdatedAt||0)>tasteSeedsAt()){
+        if(!store.tasteSeeds||typeof store.tasteSeeds!=="object")store.tasteSeeds={};
+        if(!store.tasteSeedsAt||typeof store.tasteSeedsAt!=="object")store.tasteSeedsAt={};
+        store.tasteSeeds[store.activeId]=meta.tasteSeeds.slice(0,5);
+        store.tasteSeedsAt[store.activeId]=meta.tasteSeedsUpdatedAt||Date.now();
+      }
+    }
     var recs=myRecords(),tombs=tombstones(),changed=false;
     snap.forEach(function(doc){
       var r=doc.data();if(!r||!r.updatedAt)return;
@@ -1685,7 +2048,8 @@ function pushCloud(){
       });
       if(ci===0&&metaDirty){
         batch.set(db.collection("users").doc(cloudUser.uid).collection("meta").doc("profile"),
-          {name:activeProfile().name,updatedAt:Date.now()});
+          {name:activeProfile().name,tasteSeeds:tasteSeeds(),
+           tasteSeedsUpdatedAt:tasteSeedsAt(),updatedAt:Date.now()});
       }
       return batch.commit();
     });
